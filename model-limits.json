@@ -1,0 +1,20 @@
+{
+ "_note": "Per-model limits for agent.py (tokens and requests per minute). Estimates from the providers' free tiers, not read from FreeLLMAPI (it does not publish them); a 429 lowers a model's tpm in gemini/logs/model-limits.learned.json (never below 4000). 'prefer' is the order the runner tries models in with --model auto; 'auto' (the router) is always the last resort. devstral-2, mistral-code, mistral-medium and ministral are left out: in tasks 81-88 they made up line numbers and code.",
+ "default": {"tpm": 7000, "rpm": 10},
+ "prefer": [
+  "qwen3.8-flash-next",
+  "agnes-2.5-flash",
+  "qwen3.8-27b",
+  "gemini-3.8-flash",
+  "gemini-3.7-flash",
+  "qwen3.8-max",
+  "deepseek-v4-flash",
+  "gpt-oss-120b",
+  "qwen3.8-omni-flash"
+ ],
+ "models": {
+  "gemini-3.8-flash":   {"tpm": 200000, "rpm": 8},
+  "gemini-3.7-flash":   {"tpm": 200000, "rpm": 8},
+  "gpt-oss-120b":       {"tpm": 7000, "rpm": 25}
+ }
+}
