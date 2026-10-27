@@ -1,5 +1,5 @@
 {
- "_note": "Per-model limits for agent.py (tokens and requests per minute). Estimates from the providers' free tiers, not read from FreeLLMAPI (it does not publish them); a 429 lowers a model's tpm in gemini/logs/model-limits.learned.json (never below 4000). 'prefer' is the order the runner tries models in with --model auto; 'auto' (the router) is always the last resort. devstral-2, mistral-code, mistral-medium and ministral are left out: in tasks 81-88 they made up line numbers and code.",
+ "_note": "Per-model limits for agent.py (tokens and requests per minute). Estimates from the providers' free tiers, not read from FreeLLMAPI (it does not publish them); a 429 lowers a model's tpm in <data>/logs/model-limits.learned.json (never below 4000). 'prefer' is the order the runner tries models in with --model auto; 'auto' (the router) is always the last resort. Models that made up data in your reviews are best left out.",
  "default": {"tpm": 7000, "rpm": 10},
  "prefer": [
   "qwen3.8-flash-next",
