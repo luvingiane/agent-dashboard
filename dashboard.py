@@ -1256,7 +1256,10 @@ body.pick .head{display:none}
 .composer form{max-width:860px;margin:0 auto;display:flex;gap:8px}
 textarea{flex:1;resize:none;height:62px;border-radius:12px;border:1px solid var(--border);background:var(--surface-2);color:var(--text);padding:10px;font:inherit;min-width:0}
 .hint{max-width:860px;margin:5px auto 0;font-size:11px;color:var(--muted)}
-section{background:var(--surface)}
+section{background:var(--surface);position:relative}
+body.sidecol{grid-template-columns:var(--listw,300px) 1fr 0}
+body.sidecol section{display:none}
+.sort{width:calc(100% - 24px);margin:0 12px 8px;background:var(--surface-2);color:var(--text);border:1px solid var(--border);border-radius:8px;padding:6px;font:inherit;font-size:12px}
 .tabs{display:flex;border-bottom:1px solid var(--border)}
 .tabs button{flex:1;background:none;border:0;color:var(--muted);padding:11px 4px;cursor:pointer;font-size:13px;border-bottom:2px solid transparent}
 .tabs button.on{color:var(--text);border-bottom-color:var(--accent)}
@@ -1440,7 +1443,7 @@ main{position:relative}
 .mini-chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
 .mini-chips .badge{font-size:.68rem;padding:.1rem .5rem}
 .head .actions{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}
-.fabs{position:absolute;right:14px;bottom:14px;display:flex;flex-direction:column;gap:10px;z-index:40}
+.fabs{position:fixed;right:14px;bottom:14px;display:flex;flex-direction:column;gap:10px;z-index:60}
 .fabs button{width:52px;height:52px;border-radius:50%;border:1px solid var(--border);background:var(--accent);color:#fff;display:grid;place-items:center;box-shadow:var(--shadow);cursor:pointer;padding:0}
 .fabs .mico{width:22px;height:22px}
 section .grip,main .grip{position:absolute;top:0;bottom:0;width:8px;cursor:col-resize;z-index:5;left:-4px}
@@ -1459,6 +1462,13 @@ section .grip:hover,main .grip:hover{background:var(--accent)44}
   <button class="btn btn-primary" onclick="openNew()">＋ Nuovo compito</button>
 
   <div class="filters" id="filters"></div>
+  <select id="sort" class="sort" title="Ordina la lista">
+    <option value="num-asc">Numero ↑</option>
+    <option value="num-desc">Numero ↓</option>
+    <option value="end-desc">Ultima risposta ↓</option>
+    <option value="end-asc">Ultima risposta ↑</option>
+    <option value="title">Titolo A→Z</option>
+  </select>
   <div id="list"></div>
 </aside>
 <main>
@@ -1473,7 +1483,7 @@ section .grip:hover,main .grip:hover{background:var(--accent)44}
 </main>
 <section>
   <div class="grip" id="sidegrip" title="Trascina per allargare/restringere"></div>
-  <div class="drawer-head"><span id="drawer-title">Task</span><button onclick="closeDrawer()" aria-label="Chiudi">×</button></div>
+  <div class="drawer-head"><span id="drawer-title">Task</span><span style="margin-left:auto;display:flex;gap:6px"><button class="btn btn-ghost" id="sidecol" title="Collassa / espandi il pannello" onclick="collapseSide()"></button><button class="btn btn-ghost" onclick="closeDrawer()" aria-label="Chiudi">✕</button></span></div>
   <div class="tabs"><button class="on" data-t="info">Details</button><button data-t="rep">Report</button>
   <button data-t="rev">Review</button></div>
   <div id="side"></div>
@@ -1675,10 +1685,13 @@ function execOptions(cur){const o=[["auto","automatico (modelli API)"]];
   apim.forEach(m=>o.push([m,m]));if(cur&&!o.find(x=>x[0]==cur))o.push([cur,cur]);
   return o.map(([v,t])=>`<option value="${esc(v)}" ${v==cur?"selected":""}>${esc(t)}</option>`).join("")}
 const __L={set innerHTML(h){const e=$("list");if(e._h!==h){e._h=h;e.innerHTML=h}}};
+let sortMode=localStorage.getItem("sortMode")||"num-asc";
+function collapseSide(){if(innerWidth<=1100){closeDrawer();return}document.body.classList.toggle("sidecol")}
 function renderList(){
   const q=$("q").value.toLowerCase();
+  const cmp={"num-asc":(a,b)=>a.num-b.num,"num-desc":(a,b)=>b.num-a.num,"end-desc":(a,b)=>((b.end||0)-(a.end||0))||a.num-b.num,"end-asc":(a,b)=>((a.end||0)-(b.end||0))||a.num-b.num,"title":(a,b)=>a.title.localeCompare(b.title)}[sortMode]||((a,b)=>a.num-b.num);
   const l=jobs.filter(j=>(filt=="tutti"||j.state==filt)&&(!q||(j.num+" "+j.title).toLowerCase().includes(q)))
-    .sort((a,b)=>(a.state=="in coda"&&b.state=="in coda"&&b.prio!=a.prio)?b.prio-a.prio:b.num-a.num);
+    .sort((a,b)=>(sortMode==="num-asc"&&a.state=="in coda"&&b.state=="in coda"&&b.prio!=a.prio)?b.prio-a.prio:cmp(a,b));
   __L.innerHTML=l.map(j=>{const top=Object.entries(j.models).sort((a,b)=>b[1]-a[1])[0];
     const v=j.discarded?" · scartato":j.kind?` · ${j.kind.toLowerCase()}`:"";
     const pr=j.prio==2?`<span class="badge bad">alta</span>`:j.prio==0?`<span class="badge muted">bassa</span>`:"";
@@ -1701,11 +1714,7 @@ function renderHead(){const s=det.summary;
   $("nav-title").textContent=s.title;
   $("drawer-title").textContent=`Task #${s.num}`;
   const mini=`${badge(s.state)}${s.verdict?`<span class="badge ${s.kind=="SCARTATO"?"bad":s.kind?"ok":""}">${esc(s.verdict.replace("VERDETTO: ",""))}</span>`:""}${s.wait&&s.wait.until?`<span class="badge warn" title="in attesa del rate limit">${mico("dur")} ${esc(s.wait.model)} ~${new Date(s.wait.until*1000).toLocaleTimeString("it",{hour:"2-digit",minute:"2-digit"})}</span>`:""}${s.parked?`<span class="badge bad">parkata dal watchdog</span>`:""}${s.stale?`<span class="badge bad">ferma ${Math.max(1,Math.round((Date.now()/1000-(s.end||0))/60))} min · ${fmt(s.tpm_task||0)} tok/min</span>`:""}`;
-  $("head").innerHTML=`<h2>${esc(s.title)}</h2><div class="mini-chips">${mini}</div>
-  <div class="actions">${s.state!="in corso"?`<button class="btn btn-secondary" id="hr" title="Rilancia il compito, anche con un altro modello o più passi">↻ Riprova</button>`:`<button class="btn btn-secondary" id="fr" title="Termina il processo del compito e lo rimette in coda">⏻ Riavvia</button>`}<button class="btn btn-secondary" id="kx" title="Termina il processo (se vivo) e cancella il compito (va in trash/)">✕ Termina</button></div>`;
-  if($("hr"))$("hr").onclick=()=>openRetry(s);
-  if($("fr"))$("fr").onclick=async()=>{if(!confirm("Terminare il compito "+s.num+" e rimetterlo in coda?"))return;const r=await post("api/forcerestart",{num:s.num});toast(r.d.result||"fatto");await loadJobs()};
-  if($("kx"))$("kx").onclick=()=>killTask(s.num)}
+  $("head").innerHTML=`<h2>${esc(s.title)}</h2><div class="mini-chips">${mini}</div>`}
 function renderConv(){
   const c=$("conv");const atBottom=c.scrollHeight-c.scrollTop-c.clientHeight<80;
   const open=new Set([...c.querySelectorAll("details[open]")].map(d=>d.dataset.k));
@@ -1731,7 +1740,8 @@ function renderSide(){
     <div class="metachips"><span class="chip" title="passi">${mico("steps")} <b>${s.steps}</b></span><span class="chip" title="token">${mico("token")} <b>${fmt(s.tokens)}</b></span><span class="chip" title="durata">${mico("dur")} ${dur(s.start,s.end)}</span><span class="chip" title="ultimo passo">${mico("last")} ${ago(s.end)}</span>${det.project?`<span class="chip">${esc(det.project.name)} · ${esc(det.project.git.provider||'Git')} ${det.project.git.sync?.ahead===null?'n/d':!det.project.git.sync?.ahead&&!det.project.git.sync?.behind?'aggiornato':`↑${det.project.git.sync?.ahead||0}/↓${det.project.git.sync?.behind||0}`}</span>`:''}</div>
     <div class="metachips"><label class="chip" title="priorità">${mico("prio")} <select id="hp">${[2,1,0].map(p=>`<option value="${p}" ${p==s.prio?"selected":""}>${PRIO[p]}</option>`).join("")}</select></label>
     <label class="chip" title="esecutore">${mico("model")} <select id="he">${execOptions(s.exec)}</select></label>
-    <label class="chip" title="impegno">${mico("effort")} <select id="hf">${["","low","medium","high","xhigh","max"].map(x=>`<option value="${x}" ${x===s.effort?"selected":""}>${x||"predefinito"}</option>`).join("")}</select></label></div></details>
+    <label class="chip" title="impegno">${mico("effort")} <select id="hf">${["","low","medium","high","xhigh","max"].map(x=>`<option value="${x}" ${x===s.effort?"selected":""}>${x||"predefinito"}</option>`).join("")}</select></label></div>
+    <div class="metachips" style="margin-top:8px">${s.state!="in corso"?`<button class="btn btn-secondary" id="hr" title="Rilancia il compito, anche con un altro modello o più passi">↻ Riprova</button>`:`<button class="btn btn-secondary" id="fr" title="Termina il processo del compito e lo rimette in coda">⏻ Riavvia</button>`}<button class="btn btn-secondary" id="kx" title="Termina il processo (se vivo) e cancella il compito (va in trash/)">✕ Termina</button></div></details>
     ${det.project?`<div class="project-meta">📦 ${esc(det.project.name)} · ${projectSync(det.project.git)}</div>`:""}<div class="stats"><div class="stat"><b>${s.state}</b><span>stato</span></div>
     <div class="stat"><b>${s.steps}</b><span>passi</span></div><div class="stat"><b>${fmt(s.tokens)}</b><span>token</span></div>
     <div class="stat"><b>${dur(s.start,s.end)}</b><span>durata</span></div></div>
@@ -1742,11 +1752,14 @@ function renderSide(){
   else if(tab=="rev"){const r=det.review;h=r.verdict?`<h4>${esc(r.verdict)}</h4><div class="md">${r.text?md(r.text.split("\n").slice(1).join("\n")):"Revisione passata al giudice: la fa al prossimo controllo."}</div>`:"Nessuna revisione (i compiti prima della revisione automatica non ne hanno)."}
   else{renderLogs();return}
   $("side").innerHTML=h;
-  if(tab=="info"){const hp=$("hp"),he=$("he"),hf=$("hf");
-    if(hp)hp.onchange=async e=>{const r=await post("api/task",{num:det.summary.num,prio:+e.target.value});toast(r.ok?"Priorità salvata":r.d.error);loadJobs()};
-    if(he)he.onchange=()=>saveExec(det.summary.num);
-    if(hf)hf.onchange=()=>saveExec(det.summary.num);
-    effortSupport()}
+  if(tab=="info"){const hp=$("hp"),he=$("he"),hf=$("hf"),s2=det.summary;
+    if(hp)hp.onchange=async e=>{const r=await post("api/task",{num:s2.num,prio:+e.target.value});toast(r.ok?"Priorità salvata":r.d.error);loadJobs()};
+    if(he)he.onchange=()=>saveExec(s2.num);
+    if(hf)hf.onchange=()=>saveExec(s2.num);
+    effortSupport();
+    if($("hr"))$("hr").onclick=()=>openRetry(s2);
+    if($("fr"))$("fr").onclick=async()=>{if(!confirm("Terminare il compito "+s2.num+" e rimetterlo in coda?"))return;const r=await post("api/forcerestart",{num:s2.num});toast(r.d.result||"fatto");await loadJobs()};
+    if($("kx"))$("kx").onclick=()=>killTask(s2.num)}
 }
 function openDrawer(){if(phone()){document.body.classList.add("drawer");if(tab=="out")loadLogs()}}
 function classifyLog(e){const raw=JSON.stringify(e);const level=String(e.level||e.type||e.tool||"").toUpperCase();
@@ -1860,7 +1873,8 @@ $("cf").onsubmit=async e=>{e.preventDefault();const t=$("corr").value.trim();if(
   const r=await post("api/correct",{num:sel,text:t});$("corr").value="";$("cdlg").close();toast("Correzione inviata: "+(r.d.result||r.d.error));loadJobs();loadDetail()};
 $("corr").onkeydown=e=>{if(e.key=="Enter"&&(e.ctrlKey||e.metaKey))$("cf").requestSubmit()};
 $("b-proj").innerHTML=mico("grid");$("b-all").innerHTML=mico("steps");$("b-ana").innerHTML=mico("chart");$("b-set").innerHTML=mico("gear");
-$("fab").innerHTML=mico("menu");$("fabcorr").innerHTML=mico("send");
+$("fab").innerHTML=mico("menu");$("fabcorr").innerHTML=mico("send");$("sidecol").innerHTML=mico("menu");
+$("sort").value=sortMode;$("sort").onchange=e=>{sortMode=e.target.value;localStorage.setItem("sortMode",sortMode);renderList()};
 $("fn").onsubmit=async e=>{if(e.submitter&&e.submitter.value!="ok")return;e.preventDefault();
   const category=$("nc").value.trim(),body=(category?"Categoria: "+category+"\n\n":"")+$("nb").value;
   const r=await post("api/new",{title:$("nt").value,body,project:$("nproject").value,prio:+$("np").value,exec:$("ne").value});
