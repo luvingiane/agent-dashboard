@@ -488,7 +488,7 @@ def _reserve(estimate, candidates, lim):
 TEAM = [m.strip() for m in os.environ.get("AGENT_TEAM", "").split(",") if m.strip()]
 
 
-def call(key, model, messages, tools):
+def call(key, model, messages, tools, log=None):
     body = {"model": model, "messages": messages, "tools": tools}
     estimate = len(json.dumps(body)) // 3 + 1500	# prompt + room for the answer
     errors = 0
@@ -518,8 +518,42 @@ def call(key, model, messages, tools):
         body["model"] = mid
         r = None
         try:
+            streaming = log is not None
             r = requests.post(API, headers={"Authorization": f"Bearer {key}"},
-                              json=body, timeout=300)
+                              json={**body, "stream": streaming}, timeout=300, stream=streaming)
+            if r.status_code == 200 and streaming:
+                # SSE stream: write the partial answer to the log as it arrives,
+                # so the dashboard shows it live ("scrive…")
+                content, usage, chunk_model = "", {}, None
+                lastw = 0.0
+                for line in r.iter_lines(decode_unicode=True):
+                    if not line or not line.startswith("data:"):
+                        continue
+                    data = line[5:].strip()
+                    if data == "[DONE]":
+                        break
+                    try:
+                        chunk = json.loads(data)
+                    except ValueError:
+                        continue
+                    chunk_model = chunk.get("model") or chunk_model
+                    delta = ((chunk.get("choices") or [{}])[0].get("delta") or {}).get("content")
+                    if delta:
+                        content += delta
+                        now = time.time()
+                        if now - lastw > 0.5:
+                            lastw = now
+                            log.write(json.dumps({"step": "s", "t": round(now, 1),
+                                                  "model": chunk_model or mid, "stream": content}) + "\n")
+                            log.flush()
+                    if chunk.get("usage"):
+                        usage = chunk["usage"]
+                out = {"choices": [{"message": {"role": "assistant", "content": content}}],
+                       "usage": usage, "model": chunk_model or mid, "_picked": mid}
+                used = int((usage or {}).get("total_tokens") or estimate)
+                if used > estimate:
+                    _ledger_add(used - estimate, mid)
+                return out
             if r.status_code == 200:
                 out = r.json()
                 used = int((out.get("usage") or {}).get("total_tokens") or estimate)
@@ -632,7 +666,7 @@ def review(key, name, task_text, wanted, worker, log, max_steps=14):
     for step in range(max_steps):
         compact(messages)
         try:
-            d = call(key, reviewer, messages, TOOLS)
+            d = call(key, reviewer, messages, TOOLS, log=log)
         except SystemExit:
             hand_to_claude(name, task_text, wanted, worker, f"revisore {reviewer} non disponibile")
             return
@@ -760,7 +794,7 @@ def main():
                 "Restano 5 passi. Scrivi ADESSO il report con write_file usando solo "
                 "quello che hai già trovato; quello che manca scrivilo come "
                 "\"da verificare\". Non fare altre ricerche."})
-        d = call(key, a.model, messages, tools)
+        d = call(key, a.model, messages, tools, log=log)
         steps_by[d.get("_picked") or d.get("model")] = steps_by.get(d.get("_picked") or d.get("model"), 0) + 1
         msg = d["choices"][0]["message"]
         log.write(json.dumps({"step": step, "t": round(time.time(), 1), "model": d.get("model"),

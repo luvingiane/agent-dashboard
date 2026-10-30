@@ -1672,8 +1672,10 @@ function renderConv(){
   const c=$("conv");const atBottom=c.scrollHeight-c.scrollTop-c.clientHeight<80;
   const open=new Set([...c.querySelectorAll("details[open]")].map(d=>d.dataset.k));
   let h=`<div class="msg"><div class="who">${mico("task")} compito</div><div class="bubble task md">${md((det.text||"").replace(/^[ \t]*#[^\n]*\n+/, ""))}</div></div>`;
+  const lastReal=det.events.reduce((a,x,i)=>(x.msg||x.tool||x.review)?i:a,-1);
   det.events.forEach((e,i)=>{
     const rv=e.review?" review":"";
+    if(e.stream){if(i>lastReal){const m=e.model||"modello";h+=`<div class="msg"><div class="who">${mi(m)}<span>${esc(m)} · scrive…</span></div><div class="bubble md run">${md(e.stream)}</div></div>`}return}
     if(e.msg){const m=e.picked||e.model||"modello";const lv=classifyLog(e);const bc=lv=="ERROR"?" err":lv=="WARN"?" warn":"";
       const who=`${mi(m)}<span>${esc(m)}${e.usage?` · ${fmt(e.usage.total_tokens)} token`:""}${e.t?` · ${new Date(e.t*1000).toLocaleTimeString("it")}`:""}${e.review?" · revisione":""}</span>`;
       const txt=(e.msg.content||"").trim();
