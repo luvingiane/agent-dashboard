@@ -4,6 +4,7 @@ agent.py: run one task with an LLM (any OpenAI-compatible chat API) as a
 tool-using agent.
 
   agent.py <task.md> [--model auto] [--max-steps 25] [--no-review]
+  agent.py <task.md> --repo <dir> --out <dir> [--brief <prompt.md>] [--max-steps 60]
 
 The task file is plain Markdown: what to do and which report to write (as a
 backquoted path inside the data folder). Tools given to the model:
@@ -11,6 +12,17 @@ list_dir, read_file, grep, write_file, run.
 - write_file only writes inside the data folder (AGENT_DATA)
 - run executes a shell command inside bubblewrap: whole filesystem read-only
   except the data folder, private /tmp, no network, 120 s timeout.
+Repo mode (--repo, started by cli-run.sh for the executor "api:<model>"):
+the agent works on a git repo with the same guarantees as the CLIs.
+- write_file and edit_file (exact replacement of one piece of text) write only
+  inside the repo (canonical paths: no symlink out of it, never .git) and in
+  the --out folder (report.md)
+- run: bubblewrap with the repo writable, .git read-only, the --out folder
+  writable, no network, empty /tmp, clean environment
+- the prompt is --brief (task + contract cli-rules.md + limits, written by
+  cli-run.sh), else the task file followed by cli-rules.md
+- no FATTO, no review, no provenance check: cli-run.sh checks the work and
+  commits it (the agent cannot: .git is read-only)
 When the model stops calling tools, the runner appends "FATTO <n>" to
 <data>/STATO.md (n = number at the start of the task file name); a model
 ranked above it then reviews the report (see review()).
@@ -19,7 +31,7 @@ Configuration (environment):
   AGENT_DATA     data folder: tasks/, logs/, review/, STATO.md, reports
                  (default: $AGENT_WORKDIR/agents)
   AGENT_API_URL  chat completions URL (default http://127.0.0.1:8080/v1/chat/completions)
-  AGENT_API_KEY  API key; else keyring.get_key("llm"), else ~/.config/agent-keys/llm.key
+  AGENT_API_KEY  API key; else AGENT_API_KEY_FILE, keyring, or AGENT_API_KEY_PATH
   AGENT_PROMPT   optional file with project notes added to the system prompt
                  (default: $AGENT_DATA/prompt.md if present)
 """
@@ -32,7 +44,7 @@ import time
 import argparse
 import requests
 
-HOME = os.path.expanduser("~")
+HOME = os.path.abspath(os.environ.get("AGENT_HOME", os.path.expanduser("~")))
 ROOT = os.path.abspath(os.environ.get("AGENT_WORKDIR", os.getcwd()))
 GEMINI = os.path.abspath(os.environ.get("AGENT_DATA", os.path.join(ROOT, "agents")))
 API = os.environ.get("AGENT_API_URL", "http://127.0.0.1:8080/v1/chat/completions")
@@ -83,8 +95,63 @@ TOOLS = [
 ]
 
 
+EDIT_TOOL = {"type": "function", "function": {
+    "name": "edit_file",
+    "description": "Replace one exact piece of text in a file (old must appear exactly once; "
+                   "give enough context to make it unique).",
+    "parameters": {"type": "object", "properties": {
+        "path": {"type": "string"}, "old": {"type": "string"}, "new": {"type": "string"}},
+        "required": ["path", "old", "new"]}}}
+
+# repo mode (--repo/--out): set by main()
+REPO = None
+OUT = None
+
+
 def expand(p):
-    return os.path.abspath(os.path.expanduser(p))
+    p = os.path.expanduser(p)
+    if REPO and not os.path.isabs(p):
+        p = os.path.join(REPO, p)	# relative paths are inside the repo
+    return os.path.abspath(p)
+
+
+def inside(path, root):
+    return path == root or path.startswith(root.rstrip(os.sep) + os.sep)
+
+
+def repo_write_path(p):
+    """Canonical target of a write in repo mode: inside the repo (never .git)
+    or inside the --out folder; anything else raises PermissionError."""
+    rp = os.path.realpath(expand(p))	# symlinks resolved: a link out of the repo is out
+    if OUT == REPO or inside(OUT, REPO) or inside(REPO, OUT):
+        raise PermissionError("--out deve essere separato dal repo")
+    if inside(rp, OUT):
+        return rp
+    if inside(rp, REPO):
+        rel = os.path.relpath(rp, REPO)
+        if rel == "." or ".git" in rel.split(os.sep):
+            raise PermissionError(".git e la radice del repo non si scrivono")
+        return rp
+    raise PermissionError(f"si scrive solo dentro {REPO} (non .git) e {OUT}")
+
+
+def write_text(rp, content):
+    os.makedirs(os.path.dirname(rp), exist_ok=True)
+    fd = os.open(rp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o644)
+    with os.fdopen(fd, "w") as f:
+        f.write(content)
+
+
+def broker_path(p):
+    """Read-only file broker: project, task data, and explicit extra roots
+    (repo mode: the repo and the --out folder instead of project and data)."""
+    path = os.path.realpath(expand(p))
+    roots = [REPO, OUT] if REPO else [os.path.realpath(ROOT), os.path.realpath(GEMINI)]
+    roots += [os.path.realpath(os.path.expanduser(x)) for x in
+              os.environ.get("AGENT_EXTRA_ROOTS", "").split(os.pathsep) if x]
+    if not any(path == root or path.startswith(root + os.sep) for root in roots):
+        raise PermissionError("percorso fuori dalle radici autorizzate")
+    return path
 
 
 def cap(s):
@@ -92,13 +159,13 @@ def cap(s):
 
 
 def tool_list_dir(path):
-    p = expand(path)
+    p = broker_path(path)
     names = sorted(os.listdir(p))
     return "\n".join(n + ("/" if os.path.isdir(os.path.join(p, n)) else "") for n in names[:1000])
 
 
 def tool_read_file(path, start=1, end=None):
-    p = expand(path)
+    p = broker_path(path)
     start = max(1, int(start or 1))
     end = int(end) if end else start + 149
     end = min(end, start + 149)
@@ -114,6 +181,7 @@ def tool_read_file(path, start=1, end=None):
 
 
 def tool_grep(pattern, path, glob=None, ignore_case=False):
+    path = broker_path(path)
     cmd = ["rg", "-n", "--no-heading", "-m", "20", "--max-columns", "200"]
     if ignore_case:
         cmd.append("-i")
@@ -127,6 +195,14 @@ def tool_grep(pattern, path, glob=None, ignore_case=False):
 
 
 def tool_write_file(path, content):
+    if REPO:
+        try:
+            rp = repo_write_path(path)
+        except PermissionError as e:
+            return f"RIFIUTATO: {e}"
+        write_text(rp, content)
+        WRITTEN.add(rp)
+        return f"scritto {rp} ({len(content)} caratteri)"
     p = expand(path)
     if not (p + "/").startswith(GEMINI + "/"):
         return f"RIFIUTATO: si scrive solo sotto {GEMINI}/"
@@ -137,10 +213,66 @@ def tool_write_file(path, content):
     return f"scritto {p} ({len(content)} caratteri)"
 
 
+def tool_edit_file(path, old, new):
+    if not REPO:
+        return "RIFIUTATO: edit_file esiste solo per i compiti su repo"
+    try:
+        rp = repo_write_path(path)
+    except PermissionError as e:
+        return f"RIFIUTATO: {e}"
+    if not old:
+        return "RIFIUTATO: old vuoto (per un file nuovo usa write_file)"
+    if not os.path.isfile(rp):
+        return f"file non trovato: {rp}"
+    with open(rp, errors="replace") as f:
+        text = f.read()
+    k = text.count(old)
+    if k != 1:
+        return (f"testo non trovato in {rp}" if k == 0 else
+                f"il testo compare {k} volte in {rp}: aggiungi contesto perché sia unico")
+    write_text(rp, text.replace(old, new, 1))
+    WRITTEN.add(rp)
+    return f"modificato {rp} (-{old.count(chr(10)) + 1} +{new.count(chr(10)) + 1} righe)"
+
+
+def tool_run_repo(cmd):
+    """run in repo mode: repo writable, .git read-only, --out writable, no
+    network, empty /tmp, clean environment (no keys from the runner's env)."""
+    bw = ["bwrap", "--die-with-parent", "--unshare-net", "--clearenv",
+          "--setenv", "PATH", "/usr/local/bin:/usr/bin:/bin", "--setenv", "HOME", "/tmp",
+          "--setenv", "LANG", os.environ.get("LANG", "C.UTF-8"),
+          "--setenv", "PYTHONDONTWRITEBYTECODE", "1",
+          "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp"]
+    for system_path in ("/usr", "/bin", "/lib", "/lib64"):
+        if os.path.exists(system_path): bw += ["--ro-bind", system_path, system_path]
+    # extra roots first: a read-only root that contains the repo must not hide its writable bind
+    for x in os.environ.get("AGENT_EXTRA_ROOTS", "").split(os.pathsep):
+        x = os.path.realpath(os.path.expanduser(x)) if x else ""
+        if x and os.path.isdir(x): bw += ["--ro-bind", x, x]
+    bw += ["--bind", REPO, REPO]
+    git = os.path.join(REPO, ".git")
+    if os.path.lexists(git): bw += ["--ro-bind", git, git]
+    bw += ["--bind", OUT, OUT, "--chdir", REPO, "bash", "-c", cmd]
+    try:
+        r = subprocess.run(bw, capture_output=True, text=True, timeout=120)
+    except subprocess.TimeoutExpired:
+        return "timeout (120 s)"
+    return f"exit {r.returncode}\n{r.stdout}{r.stderr}"
+
+
 def tool_run(cmd):
-    bw = ["bwrap", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc",
-          "--tmpfs", "/tmp", "--bind", GEMINI, GEMINI, "--unshare-net",
-          "--die-with-parent", "--chdir", GEMINI, "bash", "-c", cmd]
+    if REPO:
+        return tool_run_repo(cmd)
+    # Keep the no-network/read-only sandbox while exposing only the project,
+    # task data and explicitly configured work roots to the command broker.
+    bw = ["bwrap", "--die-with-parent", "--unshare-net", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp"]
+    for system_path in ("/usr", "/bin", "/lib", "/lib64"):
+        if os.path.exists(system_path): bw += ["--ro-bind", system_path, system_path]
+    roots = [os.path.realpath(ROOT)]
+    roots += [os.path.realpath(os.path.expanduser(x)) for x in os.environ.get("AGENT_EXTRA_ROOTS", "").split(os.pathsep) if x]
+    for root in dict.fromkeys(roots):
+        if os.path.isdir(root): bw += ["--ro-bind", root, root]
+    bw += ["--bind", GEMINI, GEMINI, "--chdir", GEMINI, "bash", "-c", cmd]
     try:
         r = subprocess.run(bw, capture_output=True, text=True, timeout=120)
     except subprocess.TimeoutExpired:
@@ -181,7 +313,18 @@ def provenance_problems():
 
 
 IMPL = {"list_dir": tool_list_dir, "read_file": tool_read_file, "grep": tool_grep,
-        "write_file": tool_write_file, "run": tool_run}
+        "write_file": tool_write_file, "edit_file": tool_edit_file, "run": tool_run}
+
+REPO_SYSTEM = """Agent. You work on the git repo {repo} (its task branch is already active).
+Rules:
+- Read with the tools. Never invent values. Not found = "not found".
+- Change files only with write_file (whole file) or edit_file (exact replacement), only inside
+  {repo} (never .git) and in {out} (the report). Writes anywhere else are refused.
+- run: bash in a sandbox, repo writable, .git read-only, no network, empty /tmp, 120 s timeout.
+  Use it for syntax checks, tests and real runs.
+- Never commit, push or switch branch: the runner checks the work and commits it.
+- Follow the work contract in the task message; the report goes in {out}/report.md with its sections.
+- End: report written, then a 3-line summary without tools."""
 
 def compact(messages, keep=2, short=200):
     """Keep the last `keep` tool results whole; shorten older ones (small requests
@@ -207,10 +350,10 @@ def compact(messages, keep=2, short=200):
 # that has room right now. So the agents fill each model up to its limit and
 # move on to the next one instead of waiting on a rate-limited router.
 TPM_LIMIT = int(os.environ.get("AGENT_TPM_LIMIT", "30000"))
-TPM_LEDGER = os.path.join(GEMINI, "logs", "tpm.ledger")
+TPM_LEDGER = os.path.abspath(os.environ.get("AGENT_TPM_LEDGER", os.path.join(GEMINI, "logs", "tpm.ledger")))
 LIMITS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "model-limits.json")
 LEARNED_FILE = os.path.join(GEMINI, "logs", "model-limits.learned.json")
-MODELS_CACHE = os.path.join(GEMINI, "logs", "models.cache.json")
+MODELS_CACHE = os.path.abspath(os.environ.get("AGENT_MODELS_CACHE", os.path.join(GEMINI, "logs", "models.cache.json")))
 MODELS_URL = API.replace("/chat/completions", "/models")
 
 
@@ -236,9 +379,16 @@ def limits():
     with learned values and cooldowns ("until") merged in."""
     base = _json_load(LIMITS_FILE, {})
     out = {"default": base.get("default", {"tpm": 7000, "rpm": 10}),
-           "prefer": base.get("prefer", []), "models": dict(base.get("models", {}))}
+           "prefer": base.get("prefer", []), "models": dict(base.get("models", {})),
+           "avoid_prefix": [str(x) for x in base.get("avoid_prefix", [])]}
     for mid, v in _json_load(LEARNED_FILE, {}).items():
         out["models"][mid] = {**out["models"].get(mid, {}), **v}
+    # The dashboard's per-model list is the live order for automatic judge
+    # and task fallback selection; keep configured entries ahead of defaults.
+    configured = _json_load(os.path.join(GEMINI, "settings.json"), {}).get("model_priority", [])
+    preferred = list(dict.fromkeys([m for m in configured if m in out["prefer"]] + out["prefer"]))
+    if preferred:
+        out["prefer"] = preferred
     return out
 
 
@@ -335,17 +485,32 @@ def _reserve(estimate, candidates, lim):
         return None, max(1.0, min(waits or [10.0]))
 
 
+TEAM = [m.strip() for m in os.environ.get("AGENT_TEAM", "").split(",") if m.strip()]
+
+
 def call(key, model, messages, tools):
     body = {"model": model, "messages": messages, "tools": tools}
     estimate = len(json.dumps(body)) // 3 + 1500	# prompt + room for the answer
     errors = 0
     while errors < 12:
         lim = limits()
-        if model == "auto":
+        if model == "auto" and TEAM:
             ready = ready_models(key)
-            cands = [m for m in lim["prefer"] if m in ready] + ["auto"]
+            cands = [m for m in TEAM if m in ready] or list(TEAM)
+        elif model == "auto":
+            ready = ready_models(key)
+            avoid=lim.get("avoid_prefix",[])
+            cands = [m for m in lim["prefer"] if m in ready] + [m for m in sorted(ready) if m not in lim["prefer"] and not any(m.startswith(p) for p in avoid)] + ["auto"]
         else:
-            cands = [model]
+            ml = model_limit(lim, model)
+            if ml.get("until", 0) - time.time() > 300:
+                # fixed model in a long cooldown (task 228): fall back to the
+                # automatic rotation instead of waiting for the reset
+                ready = ready_models(key)
+                avoid = lim.get("avoid_prefix", [])
+                cands = [m for m in lim["prefer"] if m in ready] + [m for m in sorted(ready) if m not in lim["prefer"] and not any(m.startswith(p) for p in avoid)] + ["auto"]
+            else:
+                cands = [model]
         mid, wait = _reserve(estimate, cands, lim)
         if not mid:
             time.sleep(min(wait, 60))
@@ -367,8 +532,8 @@ def call(key, model, messages, tools):
             err, code = str(e), 0
         errors += 1
         print(f"api error on {mid} ({err})", file=sys.stderr, flush=True)
-        if mid != "auto" and code in (400, 404, 413, 422, 429):
-            # this model, not the gateway: rest it and try the next one now.
+        if mid != "auto" and code in (400, 404, 413, 422, 429, 502, 503, 504):
+            # this model, not the whole gateway: rest it and try the next one now.
             # A 429 also teaches its limit: what we sent it in the last
             # minute was too much.
             now = time.time()
@@ -496,6 +661,9 @@ def api_key():
     k = os.environ.get("AGENT_API_KEY")
     if k:
         return k.strip()
+    p = os.environ.get("AGENT_API_KEY_FILE") or os.environ.get("AGENT_API_KEY_PATH")
+    if p and os.path.isfile(p):
+        return open(p).read().strip()
     try:
         sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
         from keyring import keyring as kr	# the bundled keyring/ package
@@ -504,42 +672,77 @@ def api_key():
             return k.strip()
     except Exception:
         pass
-    p = os.path.expanduser("~/.config/agent-keys/llm.key")
+    p = os.path.abspath(os.path.expanduser(os.environ.get("AGENT_API_KEY_PATH", os.path.join(HOME, ".config/agent-keys/llm.key"))))
     if os.path.exists(p):
         return open(p).read().strip()
-    raise SystemExit("no API key: set AGENT_API_KEY, keyring 'llm' or ~/.config/agent-keys/llm.key")
+    raise SystemExit("no API key: set AGENT_API_KEY, AGENT_API_KEY_FILE, keyring 'llm' or AGENT_API_KEY_PATH")
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("task")
     ap.add_argument("--model", default="auto")
-    ap.add_argument("--max-steps", type=int, default=25)
+    ap.add_argument("--max-steps", type=int, default=None,
+                    help="step limit (default 25; 60 with --repo)")
     ap.add_argument("--no-review", action="store_true",
                     help="skip the second pass by a better-ranked model")
+    ap.add_argument("--repo", help="work on this git repo (see repo mode above)")
+    ap.add_argument("--out", help="repo mode: folder for report.md (default AGENT_DATA/cli-out/<task>)")
+    ap.add_argument("--brief", help="repo mode: prompt file to use instead of the task file")
     a = ap.parse_args()
+    global REPO, OUT
 
-    key = api_key()
     task_path = expand(a.task)
     name = os.path.splitext(os.path.basename(task_path))[0]
     m = re.match(r"(\d+)", name)
     num = m.group(1) if m else name
-    os.makedirs(os.path.join(GEMINI, "logs"), exist_ok=True)
-    log = open(os.path.join(GEMINI, "logs", name + ".jsonl"), "a")
-
     text = open(task_path).read()
-    tools, impl, system = TOOLS, dict(IMPL), SYSTEM
+    if a.repo:
+        REPO = os.path.realpath(os.path.expanduser(a.repo))
+        if not os.path.isdir(REPO):
+            raise SystemExit(f"--repo: {REPO} non è una cartella")
+        OUT = os.path.realpath(os.path.expanduser(a.out or os.path.join(GEMINI, "cli-out", name)))
+        if inside(OUT, REPO) or inside(REPO, OUT):
+            raise SystemExit("--out deve essere separato dal repo")
+        os.makedirs(OUT, exist_ok=True)
+        if a.brief:
+            text = open(os.path.expanduser(a.brief)).read()
+        rules = os.path.join(os.path.dirname(os.path.abspath(__file__)), "cli-rules.md")
+        if "CONTRATTO DI LAVORO" not in text and os.path.exists(rules):
+            text += "\n\n---\n" + open(rules).read() + \
+                f"\n## Limiti di questo compito\n- Repo: {REPO}.\n- Report: scrivilo in {OUT}/report.md.\n"
+    max_steps = a.max_steps or (60 if REPO else 25)
+
+    key = api_key()
+    if REPO:
+        os.makedirs(OUT, exist_ok=True)
+        log = open(os.path.join(OUT, "agent.jsonl"), "a")
+    else:
+        os.makedirs(os.path.join(GEMINI, "logs"), exist_ok=True)
+        log = open(os.path.join(GEMINI, "logs", name + ".jsonl"), "a")
+
+    if REPO:
+        desc = {"write_file": "Write (overwrite) a file inside the repo (not .git) or the report folder.",
+                "run": "Run a shell command (bash) in a sandbox without network: repo writable, "
+                       ".git read-only, empty /tmp. 120 s timeout."}
+        tools = [{"type": "function", "function": {**t["function"], "description": desc[t["function"]["name"]]}}
+                 if t["function"]["name"] in desc else t for t in TOOLS] + [EDIT_TOOL]
+        impl = dict(IMPL)
+        system = REPO_SYSTEM.format(repo=REPO, out=OUT)
+        wanted = [os.path.join(OUT, "report.md")]
+    else:
+        tools, impl, system = TOOLS, {k: v for k, v in IMPL.items() if k != "edit_file"}, SYSTEM
+        # reports the task asks for: backquoted paths inside the data folder
+        wanted = [expand(p) for p in re.findall(r"`([^`\s]+)`", text)
+                  if not p.endswith("/") and (expand(p) + "/").startswith(GEMINI + "/")]
     messages = [{"role": "system", "content": system},
                 {"role": "user", "content": text}]
-    # reports the task asks for: backquoted paths inside the data folder
-    wanted = [expand(p) for p in re.findall(r"`([^`\s]+)`", text)
-              if not p.endswith("/") and (expand(p) + "/").startswith(GEMINI + "/")]
     t0 = time.time()
     steps_by = {}
     nudges = 0
-    for step in range(a.max_steps):
+    for step in range(max_steps):
         compact(messages)
-        if step == a.max_steps - 5 and any(not os.path.exists(w) for w in wanted):
+        if step == max_steps - 5 and any(not os.path.exists(w) for w in wanted):
             # owner's rule: never end a task empty-handed
             messages.append({"role": "user", "content":
                 "Restano 5 passi. Scrivi ADESSO il report con write_file usando solo "
@@ -557,7 +760,7 @@ def main():
         if not calls and nudges < 4:
             content = msg.get("content") or ""
             missing = [p for p in wanted if not (os.path.exists(p) and os.path.getmtime(p) >= t0)]
-            fake = re.search(r"<invoke|function_call|<tool_call|\"name\"\s*:\s*\"(grep|read_file|run|write_file)", content)
+            fake = re.search(r"<invoke|function_call|<tool_call|\"name\"\s*:\s*\"(grep|read_file|run|write_file|edit_file)", content)
             if fake or missing:
                 nudges += 1
                 why = ("Hai scritto una chiamata a strumento come testo: usa il tool calling vero."
@@ -566,7 +769,7 @@ def main():
                 messages.append({"role": "user", "content": why + " Poi continua il compito."})
                 log.write(json.dumps({"step": step, "t": round(time.time(), 1), "nudge": why}) + "\n")
                 continue
-        if not calls:
+        if not calls and not REPO:	# repo mode: cli-run.sh checks the work
             probs = provenance_problems()
             if probs and nudges < 6:
                 nudges += 1
@@ -584,6 +787,8 @@ def main():
                                     + "\n".join("- " + p for p in probs) + "\n")
         if not calls:
             print(f"[{name}] fine dopo {step + 1} passi ({d.get('model')}):\n{msg.get('content')}")
+            if REPO:	# FATTO, commit and review: cli-run.sh, after its checks
+                return 0
             with open(os.path.join(GEMINI, "STATO.md"), "a") as f:
                 f.write(f"\nFATTO {num}\n")
             if not a.no_review:
@@ -601,7 +806,9 @@ def main():
             log.write(json.dumps({"step": step, "t": round(time.time(), 1), "tool": fn, "args": c["function"].get("arguments"),
                                   "result": res[:2000]}) + "\n")
             messages.append({"role": "tool", "tool_call_id": c.get("id", fn), "content": res})
-    print(f"[{name}] interrotto: {a.max_steps} passi senza fine", file=sys.stderr)
+    print(f"[{name}] interrotto: {max_steps} passi senza fine", file=sys.stderr)
+    if REPO:
+        return 2
     if wanted and all(os.path.exists(w) for w in wanted):
         # the report is there: count the task as done, so the queue does not
         # run it again

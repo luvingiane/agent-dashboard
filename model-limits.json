@@ -1,5 +1,5 @@
 {
- "_note": "Per-model limits for agent.py (tokens and requests per minute). Estimates from the providers' free tiers, not read from FreeLLMAPI (it does not publish them); a 429 lowers a model's tpm in <data>/logs/model-limits.learned.json (never below 4000). 'prefer' is the order the runner tries models in with --model auto; 'auto' (the router) is always the last resort. Models that made up data in your reviews are best left out.",
+ "_note": "Per-model limits for agent.py (tokens and requests per minute). Estimates from the providers' free tiers, not read from FreeLLMAPI (it does not publish them); a 429 lowers a model's tpm in gemini/logs/model-limits.learned.json (never below 4000). 'prefer' is the order the runner tries models in with --model auto; the models the gateway reports ready are appended after it, minus 'avoid_prefix'; 'auto' (the router) is always the last resort. 'avoid_prefix' is empty since 30/10 (task 228): the mistral/devstral/ministral/codestral/voxtral families are back in the pool on purpose — the strict rules in cli-rules.md (23-25) plus the automatic SCARTATO -> rework loop are the guardrail now, instead of a hard exclusion.",
  "default": {"tpm": 7000, "rpm": 10},
  "prefer": [
   "qwen3.8-flash-next",
@@ -12,6 +12,7 @@
   "gpt-oss-120b",
   "qwen3.8-omni-flash"
  ],
+ "avoid_prefix": [],
  "models": {
   "gemini-3.8-flash":   {"tpm": 200000, "rpm": 8},
   "gemini-3.7-flash":   {"tpm": 200000, "rpm": 8},
