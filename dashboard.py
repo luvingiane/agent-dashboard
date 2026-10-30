@@ -1211,7 +1211,9 @@ aside{background:var(--surface);border-right:1px solid var(--border)}
 .dot.review{background:var(--ok)}.dot.review.pending{background:var(--warn);animation:p 1.2s infinite}.dot.review.rejected{background:var(--bad)}
 @keyframes p{50%{opacity:.3}}
 .item .t{font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.item .m{font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:flex;align-items:center;gap:4px;margin-top:2px}
+.item .m{font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:flex;align-items:center;gap:6px;margin-top:2px}
+.prioic{display:inline-flex;align-items:center}
+.prioic .mico{width:12px;height:12px}
 .item .tw{min-width:0;flex:1}
 main{border-right:1px solid var(--border)}
 .head{padding:10px 18px;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;gap:8px}
@@ -1444,8 +1446,10 @@ main{position:relative}
 .mini-chips .badge{font-size:.68rem;padding:.1rem .5rem}
 .head .actions{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}
 .fabs{position:fixed;right:14px;bottom:14px;display:flex;flex-direction:column;gap:10px;z-index:60}
-.fabs button{width:52px;height:52px;border-radius:50%;border:1px solid var(--border);background:var(--accent);color:#fff;display:grid;place-items:center;box-shadow:var(--shadow);cursor:pointer;padding:0}
-.fabs .mico{width:22px;height:22px}
+.fabs button{width:47px;height:47px;border-radius:50%;border:1px solid var(--border);background:var(--accent);color:#fff;display:grid;place-items:center;box-shadow:var(--shadow);cursor:pointer;padding:0}
+.fabs .mico{width:20px;height:20px;color:#fff}
+@media(max-width:768px){.fabs{bottom:24px}}
+.tabs button{font-size:1.05rem;font-weight:600}
 section .grip,main .grip{position:absolute;top:0;bottom:0;width:8px;cursor:col-resize;z-index:5;left:-4px}
 section .grip:hover,main .grip:hover{background:var(--accent)44}
 @media(max-width:768px){
@@ -1477,10 +1481,10 @@ section .grip:hover,main .grip:hover{background:var(--accent)44}
   <div class="chat-title"><button class="btn btn-ghost" id="backb2" onclick="showList()" title="Torna all'elenco">←</button><span id="nav-title">Agent Dashboard</span></div>
   <div class="head" id="head"><h2>Seleziona un compito</h2><div class="meta"></div></div>
   <div id="conv"><div class="empty">Nessun compito selezionato</div></div>
-  <div class="fabs"><button id="fab" title="Dettagli / Report / Review" onclick="openDrawer()"></button><button id="fabcorr" title="Correzione per l'agente" onclick="$('cdlg').showModal()"></button></div>
  </div>
  <div id="ana"></div>
 </main>
+<div class="fabs"><button id="fab" title="Dettagli / Report / Review" onclick="openDrawer()"></button><button id="fabcorr" title="Correzione per l'agente" onclick="$('cdlg').showModal()"></button></div>
 <section>
   <div class="grip" id="sidegrip" title="Trascina per allargare/restringere"></div>
   <div class="drawer-head"><span id="drawer-title">Task</span><span style="margin-left:auto;display:flex;gap:6px"><button class="btn btn-ghost" id="sidecol" title="Collassa / espandi il pannello" onclick="collapseSide()"></button><button class="btn btn-ghost" onclick="closeDrawer()" aria-label="Chiudi">✕</button></span></div>
@@ -1627,7 +1631,10 @@ const MICO={steps:"M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01",token:"M12
  grid:"M3 3h7v7H3zM14 3h7v7h-7zM14 14h7v7h-7zM3 14h7v7H3z",
  chart:"M3 3v18h18M8 17V9M13 17V5M18 17v-7",
  gear:"M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20ZM12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9 7 7M17 17l2.1 2.1M19.1 4.9 17 7M7 17l-2.1 2.1",
- x:"M18 6 6 18M6 6l12 12"};
+ x:"M18 6 6 18M6 6l12 12",
+ up:"M12 19V5M5 12l7-7 7 7",
+ down:"M12 5v14M19 12l-7 7-7-7",
+ arrow:"M5 12h14M12 5l7 7-7 7"};
 function mico(n){return `<svg class="mico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="${MICO[n]}"/></svg>`}
 const PROV=[[/claude|anthropic/i,"C","var(--warn)","claude"],[/qwen/i,"Q","var(--accent)","qwen"],[/deepseek/i,"D","var(--accent)","deepseek"],[/agnes/i,"A","var(--ok)"],
  [/gpt|openai|codex/i,"O","var(--accent)"],[/mistral|devstral|ministral/i,"M","var(--warn)","mistralai"],[/nemotron|nvidia/i,"N","var(--ok)","nvidia"],
@@ -1693,14 +1700,15 @@ function renderList(){
   const l=jobs.filter(j=>(filt=="tutti"||j.state==filt)&&(!q||(j.num+" "+j.title).toLowerCase().includes(q)))
     .sort((a,b)=>(sortMode==="num-asc"&&a.state=="in coda"&&b.state=="in coda"&&b.prio!=a.prio)?b.prio-a.prio:cmp(a,b));
   __L.innerHTML=l.map(j=>{const top=Object.entries(j.models).sort((a,b)=>b[1]-a[1])[0];
-    const v=j.discarded?" · scartato":j.kind?` · ${j.kind.toLowerCase()}`:"";
-    const pr=j.prio==2?`<span class="badge bad">alta</span>`:j.prio==0?`<span class="badge muted">bassa</span>`:"";
+    const title=j.title.replace(/^Compito\s*\d+\s*[—-]\s*/,"").replace(/^\d+\s*[-–]\s*/,"");
+    const pr=j.prio==2?`<span class="prioic" style="color:var(--bad)" title="priorità alta">${mico("up")}</span>`:j.prio==0?`<span class="prioic" style="color:var(--accent)" title="priorità bassa">${mico("down")}</span>`:`<span class="prioic" style="color:var(--text)" title="priorità normale">${mico("arrow")}</span>`;
+    const stIc=j.state=="in corso"?`<span class="dot in-corso" style="display:inline-block" title="in corso"></span>`:j.state=="fatto"?(j.kind=="OK"?`<span class="prioic" style="color:var(--ok)" title="fatto e rivisto">${mico("task")}${mico("task")}</span>`:`<span class="prioic" style="color:var(--ok)" title="fatto">${mico("task")}</span>`):j.kind=="SCARTATO"?`<span class="prioic" style="color:var(--bad)" title="scartato">${mico("x")}</span>`:`<span class="prioic" style="color:var(--muted)" title="${esc(j.state)}">${mico("dur")}</span>`;
     const reviewDot=j.reviewing||j.kind?`<div title="${j.reviewing?"Revisione in corso":j.kind=="SCARTATO"?"Revisione respinta":"Revisione superata"}" class="dot review ${j.reviewing?"pending":j.kind=="SCARTATO"?"rejected":""}"></div>`:"";
-    const repeat=j.repeated?`<span class="badge warn" title="Compito rilanciato">↻ rilanciato${j.state=="in coda"?" · in coda":""}</span>`:"";
+    const repeat=j.repeated?`<span class="badge warn" title="Compito rilanciato">↻</span>`:"";
     const modelIcon=j.state=="in corso"&&j.last_model?mi(j.last_model,1,"run"):(top?mi(top[0],1):"");
     return `<div class="item ${j.num==sel?"sel":""}" data-n="${j.num}"><div class="dot ${j.state.replace(" ","-")}"></div>${reviewDot}
-    <div class="tw"><div class="t">${j.num} · ${esc(j.title.replace(/^Compito \d+\s*[—-]\s*/,""))}</div>
-    <div class="m">${pr}${repeat}${modelIcon}<span>${j.state}${v} · ${ago(j.end)}</span></div></div></div>`}).join("")
+    <div class="tw"><div class="t">${j.num} · ${esc(title)}</div>
+    <div class="m">${pr}${stIc}${repeat}${modelIcon}<span>${ago(j.end)}</span></div></div></div>`}).join("")
     ||`<div class="m" style="padding:12px">Nessun compito</div>`;
 }
 function showList(){document.body.classList.remove("pick");$("nav-title").textContent=conf.title||"Agent Dashboard";if(phone())window.scrollTo(0,0)}
