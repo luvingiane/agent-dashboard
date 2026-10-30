@@ -1191,7 +1191,7 @@ PAGE = r"""<!doctype html>
 
 *{box-sizing:border-box}html,body{height:100%;margin:0}
 body{background:var(--bg);color:var(--text);font:14px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;
-display:grid;grid-template-columns:300px 1fr 380px;grid-template-rows:100%;overflow:hidden}
+display:grid;grid-template-columns:300px 1fr var(--sidew,380px);grid-template-rows:100%;overflow:hidden}
 aside,main,section{min-height:0;display:flex;flex-direction:column}
 aside{background:var(--surface);border-right:1px solid var(--border)}
 .brand{padding:14px 14px 6px;font-weight:600;font-size:15px;display:flex;align-items:flex-start;gap:8px}
@@ -1428,6 +1428,23 @@ dialog.wide{width:min(1400px,96vw);max-height:92vh;overflow:auto}
   dialog.wide{width:98vw;max-height:94vh;padding:12px}
   .metachips{gap:.3rem}.chip{font-size:.72rem;padding:.14rem .5rem}
 }
+/* task view riorganizzata (30/10): back dopo il titolo, 3 mini-chip, resto in details */
+.chat-title{display:flex;align-items:center;gap:8px}
+.chat-title #backb2{display:none}
+.mini-chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
+.mini-chips .badge{font-size:.68rem;padding:.1rem .5rem}
+.head .actions{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}
+#fab{display:none;position:fixed;right:16px;bottom:16px;z-index:40;width:52px;height:52px;border-radius:50%;border:1px solid var(--border);background:var(--accent);color:#fff;font-size:20px;box-shadow:var(--shadow);cursor:pointer}
+section .grip{position:absolute;left:-4px;top:0;bottom:0;width:8px;cursor:col-resize;z-index:5}
+section .grip:hover{background:var(--accent)44}
+@media(max-width:768px){
+  #fab{display:block}
+  .chat-title #backb2{display:inline-flex}
+  #backb{display:none}
+  .topbar-nav span{display:none}
+  .hint{display:none}
+  section{width:100vw !important}
+}
 </style></head><body>
 <header class="topbar"><span class="topbar-brand">◈ Agent Dashboard</span><input id="q" class="topbar-search" placeholder="Cerca compiti…" oninput="renderList()"><small id="top" class="topbar-stats">…</small><div id="nav-quota" class="topbar-quota"></div><button class="btn btn-ghost" id="backb" onclick="showList()" title="Torna all'elenco compiti">← Compiti</button><button class="btn btn-ghost" id="drawerb" onclick="openDrawer()" title="Dettagli compito">☰</button><nav class="topbar-nav"><button class="btn btn-ghost" title="Progetti" onclick="showProjects()"><span aria-hidden="true">▦</span><span>Progetti</span></button><button class="btn btn-ghost" title="Tutti i compiti" onclick="showAllTasks()"><span aria-hidden="true">☷</span><span>Tutti i compiti</span></button><button class="btn btn-ghost" title="Analytics" onclick="toggleAna(true)"><span aria-hidden="true">▥</span><span>Analytics</span></button><button class="btn btn-ghost" title="Impostazioni" onclick="openSettings()"><span aria-hidden="true">⚙</span><span>Impostazioni</span></button></nav></header>
 <aside>
@@ -1439,10 +1456,10 @@ dialog.wide{width:min(1400px,96vw);max-height:92vh;overflow:auto}
 </aside>
 <main>
  <div id="chat">
-  <div class="chat-title"><span id="nav-title">Agent Dashboard</span></div>
+  <div class="chat-title"><button class="btn btn-ghost" id="backb2" onclick="showList()" title="Torna all'elenco">←</button><span id="nav-title">Agent Dashboard</span></div>
   <div class="head" id="head"><h2>Seleziona un compito</h2><div class="meta"></div></div>
   <div id="conv"><div class="empty">Nessun compito selezionato</div></div>
-  <div class="composer"><div id="composer-meta" class="metachips"></div><form id="fc">
+  <div class="composer"><div id="composer-meta" class="metachips"></div><form id="fc" style="display:none">
     <textarea id="corr" placeholder="Correzione per l'agente: il compito riparte con questa nota… (Ctrl+Invio)"></textarea>
     <button class="btn btn-primary" id="sendb" disabled>Invia</button></form>
     <div class="hint">La correzione viene aggiunta al compito e il compito torna in coda.</div></div>
@@ -1450,11 +1467,13 @@ dialog.wide{width:min(1400px,96vw);max-height:92vh;overflow:auto}
  <div id="ana"></div>
 </main>
 <section>
+  <div class="grip" id="sidegrip" title="Trascina per allargare/restringere"></div>
   <div class="drawer-head"><span id="drawer-title">Task</span><button onclick="closeDrawer()" aria-label="Chiudi">×</button></div>
   <div class="tabs"><button class="on" data-t="info">Details</button><button data-t="rep">Report</button>
   <button data-t="rev">Review</button></div>
   <div id="side"></div>
 </section>
+<button id="fab" title="Dettagli / Report / Review" onclick="openDrawer()">☰</button>
 <dialog id="dlg"><form method="dialog" id="fn">
   <h3 style="margin-top:0">Nuovo compito</h3>
   <label>Titolo</label><input id="nt" required placeholder="es. Wi-Fi: controlla il clock di riferimento">
@@ -1515,6 +1534,15 @@ dialog.wide{width:min(1400px,96vw);max-height:92vh;overflow:auto}
 <div id="projects"><header class="home-head"><div><h1 id="home-title">Progetti</h1><p>Repository e attività del tuo spazio di lavoro</p><div id="project-quota" class="top-quota"></div></div><div><button class="btn" onclick="toggleProjectView()" id="project-view-toggle">☷ Lista</button><button class="btn" onclick="showAllTasks()">Tutti i compiti</button><button class="btn" onclick="toggleAna(true)">📊 Analytics</button><button class="btn" onclick="openSettings()">⚙ Impostazioni</button></div></header><div id="project-proposal" class="proposal"></div><div id="project-list" class="project-grid"><span class="skeleton"></span><span class="skeleton"></span></div></div>
 <script>
 let jobs=[],sel=null,det=null,tab="info",filt="tutti",jump=true,conf={},cli={},apim=[],timer=null,anaSort="quality",logData=null,logTask=null,logWrap=true,logAuto=true,activeProject="";
+/* resize side panel (desktop): drag the grip on its left edge */
+(function(){const sg=$("sidegrip");if(!sg)return;
+  const root=document.documentElement;
+  root.style.setProperty("--sidew",localStorage.getItem("sidew")||"360px");
+  let drag=false;
+  sg.addEventListener("mousedown",e=>{drag=true;e.preventDefault()});
+  window.addEventListener("mousemove",e=>{if(!drag)return;const w=Math.min(innerWidth*0.6,Math.max(240,innerWidth-e.clientX));root.style.setProperty("--sidew",w+"px")});
+  window.addEventListener("mouseup",()=>{if(drag){drag=false;localStorage.setItem("sidew",root.style.getPropertyValue("--sidew"))}});
+})();
 const $=id=>document.getElementById(id);
 const phone=()=>matchMedia("(max-width:768px)").matches;
 let projectCache=[];
@@ -1651,23 +1679,18 @@ async function killTask(n){if(!confirm("Terminare il compito "+n+" e CANCELLARLO
 $("list").onclick=e=>{const it=e.target.closest(".item");if(!it)return;sel=+it.dataset.n;jump=true;det=null;
   toggleAna(false);document.body.classList.add("pick");if(phone())window.scrollTo(0,0);renderList();loadDetail()};
 function badge(s){const c=s=="fatto"?"ok":s=="fermo"?"bad":s=="in corso"?"warn":"";return `<span class="badge ${c}">${s}</span>`}
+function effortSupport(){const he=$("he"),hf=$("hf");if(!he||!hf)return;const model=he.value;for(const o of hf.options){const supported=!o.value||model==="cli:claude"||model==="cli:codex"&&["low","medium","high"].includes(o.value)||(!model.startsWith("cli:")&&model!=="auto"&&/(gpt|o1|o3|o4|reasoning)/i.test(model)&&["low","medium","high"].includes(o.value));o.disabled=!supported}if(hf.selectedOptions[0]?.disabled)hf.value=""}
+async function saveExec(num){effortSupport();const r=await post("api/task",{num,exec:$("he").value,effort:$("hf").value});toast(r.ok?"Modello e impegno salvati":r.d.error)}
 function renderHead(){const s=det.summary;
   $("nav-title").textContent=s.title;
-  $("head").innerHTML="";
-  $("composer-meta").innerHTML=`${badge(s.state)}${s.verdict?`<span class="badge ${s.kind=="SCARTATO"?"bad":s.kind?"ok":""}">${esc(s.verdict.replace("VERDETTO: ",""))}</span>`:""}
-  <span class="chip" title="passi">${mico("steps")} <b>${s.steps}</b></span><span class="chip" title="token">${mico("token")} <b>${fmt(s.tokens)}</b></span><span class="chip" title="durata">${mico("dur")} ${dur(s.start,s.end)}</span><span class="chip" title="ultimo passo">${mico("last")} ${ago(s.end)}</span>${det.project?`<span class="chip">${esc(det.project.name)} · ${esc(det.project.git.provider||'Git')} ${det.project.git.sync?.ahead===null?'n/d':!det.project.git.sync?.ahead&&!det.project.git.sync?.behind?'aggiornato':`↑${det.project.git.sync?.ahead||0}/↓${det.project.git.sync?.behind||0}`}</span>`:''}
-  <label class="chip" title="priorità">${mico("prio")} <select id="hp">${[2,1,0].map(p=>`<option value="${p}" ${p==s.prio?"selected":""}>${PRIO[p]}</option>`).join("")}</select></label>
-  <label class="chip" title="esecutore">${mico("model")} <select id="he">${execOptions(s.exec)}</select></label>
-  <label class="chip" title="impegno">${mico("effort")} <select id="hf">${["","low","medium","high","xhigh","max"].map(x=>`<option value="${x}" ${x===s.effort?"selected":""}>${x||"predefinito"}</option>`).join("")}</select></label>
-  ${s.state!="in corso"?`<button class="btn btn-secondary" id="hr" title="Rilancia il compito, anche con un altro modello o più passi">↻ Riprova</button>`:`<button class="btn btn-secondary" id="fr" title="Termina il processo del compito e lo rimette in coda">⏻ Riavvia</button>`}<button class="btn btn-secondary" id="kx" title="Termina il processo (se vivo) e cancella il compito (va in trash/)">✕ Termina</button>${s.wait&&s.wait.until?`<span class="badge warn">in attesa del rate limit di ${esc(s.wait.model)} · riprende ~${new Date(s.wait.until*1000).toLocaleTimeString("it",{hour:"2-digit",minute:"2-digit"})}</span>`:""}${s.parked?`<span class="badge bad">parkata dal watchdog</span>`:""}${s.stale?`<span class="badge bad">ferma da ${Math.max(1,Math.round((Date.now()/1000-(s.end||0))/60))} min · ${fmt(s.tpm_task||0)} tok/min</span>`:""}`;
+  $("drawer-title").textContent=`Task #${s.num}`;
+  const mini=`${badge(s.state)}${s.verdict?`<span class="badge ${s.kind=="SCARTATO"?"bad":s.kind?"ok":""}">${esc(s.verdict.replace("VERDETTO: ",""))}</span>`:""}${s.wait&&s.wait.until?`<span class="badge warn" title="in attesa del rate limit">⏳ ${esc(s.wait.model)} ~${new Date(s.wait.until*1000).toLocaleTimeString("it",{hour:"2-digit",minute:"2-digit"})}</span>`:""}${s.parked?`<span class="badge bad">parkata dal watchdog</span>`:""}${s.stale?`<span class="badge bad">ferma ${Math.max(1,Math.round((Date.now()/1000-(s.end||0))/60))} min · ${fmt(s.tpm_task||0)} tok/min</span>`:""}`;
+  $("head").innerHTML=`<h2>${esc(s.title)}</h2><div class="mini-chips">${mini}</div>
+  <div class="actions">${s.state!="in corso"?`<button class="btn btn-secondary" id="hr" title="Rilancia il compito, anche con un altro modello o più passi">↻ Riprova</button>`:`<button class="btn btn-secondary" id="fr" title="Termina il processo del compito e lo rimette in coda">⏻ Riavvia</button>`}<button class="btn btn-secondary" id="kx" title="Termina il processo (se vivo) e cancella il compito (va in trash/)">✕ Termina</button></div>`;
+  $("composer-meta").innerHTML=`<button class="btn btn-secondary" id="corrb" onclick="const f=$('fc');f.style.display=f.style.display==='none'?'flex':'none';this.textContent=f.style.display==='none'?'✎ Correzione':'✕ Chiudi'">✎ Correzione</button>`;
   if($("hr"))$("hr").onclick=()=>openRetry(s);
   if($("fr"))$("fr").onclick=async()=>{if(!confirm("Terminare il compito "+s.num+" e rimetterlo in coda?"))return;const r=await post("api/forcerestart",{num:s.num});toast(r.d.result||"fatto");await loadJobs()};
-  if($("kx"))$("kx").onclick=()=>killTask(s.num);
-  $("drawer-title").textContent=`Task #${s.num}`;
-  $("hp").onchange=async e=>{const r=await post("api/task",{num:s.num,prio:+e.target.value});toast(r.ok?"Priorità salvata":r.d.error);loadJobs()};
-  const effortSupport=()=>{const model=$("he").value;for(const o of $("hf").options){const supported=!o.value||model==="cli:claude"||model==="cli:codex"&&["low","medium","high"].includes(o.value)||(!model.startsWith("cli:")&&model!=="auto"&&/(gpt|o1|o3|o4|reasoning)/i.test(model)&&["low","medium","high"].includes(o.value));o.disabled=!supported}if($("hf").selectedOptions[0]?.disabled)$("hf").value=""};
-  const saveExec=async()=>{effortSupport();const r=await post("api/task",{num:s.num,exec:$("he").value,effort:$("hf").value});toast(r.ok?"Modello e impegno salvati":r.d.error)};
-  $("he").onchange=saveExec;$("hf").onchange=saveExec;effortSupport()}
+  if($("kx"))$("kx").onclick=()=>killTask(s.num)}
 function renderConv(){
   const c=$("conv");const atBottom=c.scrollHeight-c.scrollTop-c.clientHeight<80;
   const open=new Set([...c.querySelectorAll("details[open]")].map(d=>d.dataset.k));
@@ -1689,7 +1712,12 @@ function renderConv(){
 }
 function renderSide(){
   if(!det){$("side").innerHTML="";return}const s=det.summary;let h="";
-  if(tab=="info"){h=`${det.project?`<div class="project-meta">📦 ${esc(det.project.name)} · ${projectSync(det.project.git)}</div>`:""}<div class="stats"><div class="stat"><b>${s.state}</b><span>stato</span></div>
+  if(tab=="info"){h=`<details class="setsec" open><summary>Dettagli e impostazioni</summary>
+    <div class="metachips"><span class="chip" title="passi">${mico("steps")} <b>${s.steps}</b></span><span class="chip" title="token">${mico("token")} <b>${fmt(s.tokens)}</b></span><span class="chip" title="durata">${mico("dur")} ${dur(s.start,s.end)}</span><span class="chip" title="ultimo passo">${mico("last")} ${ago(s.end)}</span>${det.project?`<span class="chip">${esc(det.project.name)} · ${esc(det.project.git.provider||'Git')} ${det.project.git.sync?.ahead===null?'n/d':!det.project.git.sync?.ahead&&!det.project.git.sync?.behind?'aggiornato':`↑${det.project.git.sync?.ahead||0}/↓${det.project.git.sync?.behind||0}`}</span>`:''}</div>
+    <div class="metachips"><label class="chip" title="priorità">${mico("prio")} <select id="hp">${[2,1,0].map(p=>`<option value="${p}" ${p==s.prio?"selected":""}>${PRIO[p]}</option>`).join("")}</select></label>
+    <label class="chip" title="esecutore">${mico("model")} <select id="he">${execOptions(s.exec)}</select></label>
+    <label class="chip" title="impegno">${mico("effort")} <select id="hf">${["","low","medium","high","xhigh","max"].map(x=>`<option value="${x}" ${x===s.effort?"selected":""}>${x||"predefinito"}</option>`).join("")}</select></label></div></details>
+    ${det.project?`<div class="project-meta">📦 ${esc(det.project.name)} · ${projectSync(det.project.git)}</div>`:""}<div class="stats"><div class="stat"><b>${s.state}</b><span>stato</span></div>
     <div class="stat"><b>${s.steps}</b><span>passi</span></div><div class="stat"><b>${fmt(s.tokens)}</b><span>token</span></div>
     <div class="stat"><b>${dur(s.start,s.end)}</b><span>durata</span></div></div>
     <h4>Modelli</h4>${Object.entries(s.models).sort((a,b)=>b[1]-a[1]).map(([m,n])=>`<div style="display:flex;gap:6px;align-items:center;margin:3px 0">${mi(m,1)}${esc(m)} <span style="color:var(--muted)">× ${n}</span></div>`).join("")||"—"}
@@ -1699,6 +1727,11 @@ function renderSide(){
   else if(tab=="rev"){const r=det.review;h=r.verdict?`<h4>${esc(r.verdict)}</h4><div class="md">${r.text?md(r.text.split("\n").slice(1).join("\n")):"Revisione passata al giudice: la fa al prossimo controllo."}</div>`:"Nessuna revisione (i compiti prima della revisione automatica non ne hanno)."}
   else{renderLogs();return}
   $("side").innerHTML=h;
+  if(tab=="info"){const hp=$("hp"),he=$("he"),hf=$("hf");
+    if(hp)hp.onchange=async e=>{const r=await post("api/task",{num:det.summary.num,prio:+e.target.value});toast(r.ok?"Priorità salvata":r.d.error);loadJobs()};
+    if(he)he.onchange=()=>saveExec(det.summary.num);
+    if(hf)hf.onchange=()=>saveExec(det.summary.num);
+    effortSupport()}
 }
 function openDrawer(){if(phone()){document.body.classList.add("drawer");if(tab=="out")loadLogs()}}
 function classifyLog(e){const raw=JSON.stringify(e);const level=String(e.level||e.type||e.tool||"").toUpperCase();
