@@ -527,7 +527,19 @@ def call(key, model, messages, tools):
                     _ledger_add(used - estimate, mid)
                 out["_picked"] = mid
                 return out
-            err, code = f"HTTP {r.status_code}: {r.text[:300]}", r.status_code
+            if r.status_code == 429:
+                # compact: only the error code and when the limit resets matter
+                code_txt = (re.search(r'"code"\s*:\s*"([^"]+)"', r.text) or [None, "rate_limit"])[1]
+                m = re.search(r"Soonest reset\s*~?\s*([0-9.]+)\s*([smhd])", r.text)
+                reset = (" ~" + m.group(1) + m.group(2)) if m else ""
+                if not reset:
+                    mm = re.search(r'"retryAtMs"\s*:\s*(\d+)', r.text)
+                    if mm:
+                        reset = " ~%d min" % max(1, round((int(mm.group(1)) / 1000 - time.time()) / 60))
+                err = f"HTTP 429 {code_txt}{reset}"
+            else:
+                err = f"HTTP {r.status_code}: {r.text[:120]}"
+            code = r.status_code
         except requests.RequestException as e:
             err, code = str(e), 0
         errors += 1
