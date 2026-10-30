@@ -1671,6 +1671,7 @@ function renderConv(){
     else if(e.tool){const tc=classifyLog(e)=="ERROR"?" err":"";const run=i===det.events.length-1?" run":"";h+=`<div class="msg"><div class="who">🛠 ${esc(e.tool)}${e.usage?` · ${fmt(e.usage.total_tokens)} tok`:""}${e.t?` · ${new Date(e.t*1000).toLocaleTimeString("it")}`:""}</div><div class="bubble md${tc}${run}" onclick="const d=this.nextElementSibling;d.open=!d.open">${esc(words(e.tool,e.args))}${e.review?" · revisione":""}</div><details data-k="${i}" ${open.has(String(i))?"open":""}><summary style="display:none">tool</summary><pre>${esc(e.result)}</pre></details></div>`}
     else if(e.nudge){const nn=String(e.nudge);const lv=/error|errore|fail|exception|scartato|troppi errori/i.test(nn)?"err":/warn|attenzione/i.test(nn)?"warn":"";h+=`<div class="msg"><div class="who">⚙️ runner</div><div class="bubble md${lv}">${esc(nn)}</div></div>`}
   });
+  String(det.out||"").split(/\r?\n/).filter(Boolean).forEach(t=>{const lv=/error|exception|failed|429|50[234]|timeout|troppi errori/i.test(t)?"err":/warn/i.test(t)?"warn":"";h+=`<div class="msg"><div class="who">📜 log</div><div class="bubble md ${lv}">${esc(t)}</div></div>`});
   if(c._h===h)return;c._h=h;c.innerHTML=h;if(!phone()&&(jump||atBottom)){c.scrollTop=c.scrollHeight}jump=false;
 }
 function renderSide(){
