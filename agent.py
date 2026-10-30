@@ -835,6 +835,15 @@ def main():
             print(f"[{name}] fine dopo {step + 1} passi ({d.get('model')}):\n{msg.get('content')}")
             if REPO:	# FATTO, commit and review: cli-run.sh, after its checks
                 return 0
+            missing = [w for w in wanted if not os.path.exists(w)]
+            if missing:
+                # no report, no FATTO: the task stays pending and the queue
+                # (watchdog) runs it again — a task is done only with its report
+                print(f"[{name}] report mancante ({', '.join(missing)}): FATTO non scritto, la coda la rilancia", file=sys.stderr)
+                log.write(json.dumps({"step": step, "t": round(time.time(), 1),
+                                      "nudge": "Report mancante: scrivi il file .md indicato nel compito prima di terminare."}) + "\n")
+                log.flush()
+                return 2
             with open(os.path.join(GEMINI, "STATO.md"), "a") as f:
                 f.write(f"\nFATTO {num}\n")
             if not a.no_review:
