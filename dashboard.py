@@ -1238,6 +1238,8 @@ body.pick .head{display:none}
 .bubble.review{border:1px solid var(--accent)}
 .bubble.err{border:1px solid var(--bad);background:var(--bad)1a}
 .bubble.warn{border:1px solid var(--warn);background:var(--warn)1a}
+.bubble.run{animation:p 1.2s infinite}
+.msg details pre{margin:6px 0;padding:8px 10px;background:var(--surface-2);border:1px solid var(--border);border-radius:8px;max-height:300px;overflow:auto;white-space:pre-wrap;font-size:12px}
 .act.err pre{border-color:var(--bad);color:var(--bad)}
 .act{max-width:860px;margin:0 auto 6px;font-size:13px;color:var(--muted);padding-left:30px;overflow-wrap:anywhere}
 .act details summary{cursor:pointer;list-style:none}.act details summary::-webkit-details-marker{display:none}
@@ -1666,7 +1668,7 @@ function renderConv(){
       const txt=(e.msg.content||"").trim();
       if(txt)h+=`<div class="msg"><div class="who">${who}</div><div class="bubble md${rv}${bc}">${md(txt)}</div></div>`;
       else h+=`<div class="msg" style="margin-bottom:4px"><div class="who">${who}</div></div>`;}
-    else if(e.tool){const tc=classifyLog(e)=="ERROR"?" err":"";const run=i===det.events.length-1?" run":"";h+=`<div class="act${tc}"><div class="tchip${run}" onclick="const d=this.nextElementSibling;d.open=!d.open"><span class="tmq"><span>${esc(words(e.tool,e.args))}${e.review?" · revisione":""}</span></span><span class="ttok">${e.usage?fmt(e.usage.total_tokens)+" tok":""}</span></div><details data-k="${i}" ${open.has(String(i))?"open":""}><summary style="display:none">tool</summary><pre>${esc(e.result)}</pre></details></div>`}
+    else if(e.tool){const tc=classifyLog(e)=="ERROR"?" err":"";const run=i===det.events.length-1?" run":"";h+=`<div class="msg"><div class="who">🛠 ${esc(e.tool)}${e.usage?` · ${fmt(e.usage.total_tokens)} tok`:""}${e.t?` · ${new Date(e.t*1000).toLocaleTimeString("it")}`:""}</div><div class="bubble md${tc}${run}" onclick="const d=this.nextElementSibling;d.open=!d.open">${esc(words(e.tool,e.args))}${e.review?" · revisione":""}</div><details data-k="${i}" ${open.has(String(i))?"open":""}><summary style="display:none">tool</summary><pre>${esc(e.result)}</pre></details></div>`}
     else if(e.nudge){const nn=String(e.nudge);const lv=/error|errore|fail|exception|scartato|troppi errori/i.test(nn)?"err":/warn|attenzione/i.test(nn)?"warn":"";h+=`<div class="msg"><div class="who">⚙️ runner</div><div class="bubble md${lv}">${esc(nn)}</div></div>`}
   });
   if(c._h===h)return;c._h=h;c.innerHTML=h;if(!phone()&&(jump||atBottom)){c.scrollTop=c.scrollHeight}jump=false;
