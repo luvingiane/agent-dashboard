@@ -1258,7 +1258,7 @@ section{background:var(--surface)}
 .logtools button{background:none;color:var(--text);border:1px solid var(--border);border-radius:7px;padding:6px 9px;cursor:pointer}
 #logview{height:100%;min-height:50vh;overflow:auto;position:relative;background:var(--surface-2);border-radius:8px;font:12px/20px ui-monospace,SFMono-Regular,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
 .logspacer{width:1px;opacity:0}.logrows{position:absolute;left:0;right:0;top:0}.logrow{padding:0 7px;border-bottom:1px solid var(--border);overflow:hidden}.logrow.error{background:var(--bad)33;color:var(--bad)}.logrow.warn{background:var(--warn)33;color:var(--warn)}.logrow.info{color:var(--muted)}
-.kill{margin-left:auto;align-self:center;background:none;border:1px solid var(--bad);color:var(--bad);border-radius:6px;width:22px;height:22px;cursor:pointer;font-size:11px;line-height:1;flex:none}.kill:hover{background:var(--bad)22}
+
 .md{font-size:14px;line-height:1.6;overflow-wrap:anywhere}
 .md h1,.md h2,.md h3,.md h4{margin:14px 0 6px;line-height:1.3}.md h1{font-size:18px}.md h2{font-size:16px}.md h3,.md h4{font-size:14px}
 .md p{margin:6px 0}.md ul,.md ol{margin:6px 0;padding-left:22px}.md li{margin:2px 0}
@@ -1626,12 +1626,12 @@ function renderList(){
     const modelIcon=j.state=="in corso"&&j.last_model?mi(j.last_model,1,"run"):(top?mi(top[0],1):"");
     return `<div class="item ${j.num==sel?"sel":""}" data-n="${j.num}"><div class="dot ${j.state.replace(" ","-")}"></div>${reviewDot}
     <div class="tw"><div class="t">${j.num} · ${esc(j.title.replace(/^Compito \d+\s*[—-]\s*/,""))}</div>
-    <div class="m">${pr}${repeat}${modelIcon}<span>${j.state}${v} · ${ago(j.end)}</span></div></div>${j.state!="fatto"?`<button class="kill" data-n="${j.num}" title="Termina e cancella il compito (va in trash/)">✕</button>`:""}</div>`}).join("")
+    <div class="m">${pr}${repeat}${modelIcon}<span>${j.state}${v} · ${ago(j.end)}</span></div></div></div>`}).join("")
     ||`<div class="m" style="padding:12px">Nessun compito</div>`;
 }
 function showList(){document.body.classList.remove("pick");$("nav-title").textContent=conf.title||"Agent Dashboard";if(phone())window.scrollTo(0,0)}
 async function killTask(n){if(!confirm("Terminare il compito "+n+" e CANCELLARLO? Il file del compito viene spostato in trash/."))return;const r=await post("api/kill",{num:n});toast(r.d.result||r.d.error||"fatto");await loadJobs()}
-$("list").onclick=e=>{const k=e.target.closest(".kill");if(k){e.stopPropagation();killTask(+k.dataset.n);return}const it=e.target.closest(".item");if(!it)return;sel=+it.dataset.n;jump=true;det=null;
+$("list").onclick=e=>{const it=e.target.closest(".item");if(!it)return;sel=+it.dataset.n;jump=true;det=null;
   toggleAna(false);document.body.classList.add("pick");if(phone())window.scrollTo(0,0);renderList();loadDetail()};
 function badge(s){const c=s=="fatto"?"ok":s=="fermo"?"bad":s=="in corso"?"warn":"";return `<span class="badge ${c}">${s}</span>`}
 function renderHead(){const s=det.summary;
