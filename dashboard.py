@@ -1234,6 +1234,9 @@ body.pick .head{display:none}
 .msg{max-width:860px;margin:0 auto 14px}
 .who{font-size:12px;color:var(--muted);margin-bottom:4px;display:flex;align-items:center;gap:6px}
 .who.err{color:var(--bad)}.who.warn{color:var(--warn)}.who.run{animation:p 1.2s infinite}
+.who.toolrow{max-width:860px;margin:0 auto 2px;cursor:pointer;padding-left:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:flex}
+.who.toolrow .tt{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.who.toolrow .ttok{flex:none;opacity:.8}
 .bubble{background:var(--surface-2);border-radius:12px;padding:10px 14px;word-wrap:break-word;overflow-x:auto}
 .bubble.task{background:var(--surface-2)}
 .bubble.review{border:1px solid var(--accent)}
@@ -1676,7 +1679,7 @@ function renderConv(){
       const txt=(e.msg.content||"").trim();
       if(txt)h+=`<div class="msg"><div class="who">${who}</div><div class="bubble md${rv}${bc}">${md(txt)}</div></div>`;
       else h+=`<div class="msg" style="margin-bottom:4px"><div class="who">${who}</div></div>`;}
-    else if(e.tool){const tc=classifyLog(e)=="ERROR"?" err":"";const run=i===det.events.length-1?" run":"";h+=`<div class="who${tc}${run}" style="max-width:860px;margin:0 auto 2px;cursor:pointer" onclick="const d=this.nextElementSibling;d.open=!d.open">${mico("tool")} ${esc(words(e.tool,e.args))}${e.usage?` · ${fmt(e.usage.total_tokens)} tok`:""}${e.t?` · ${new Date(e.t*1000).toLocaleTimeString("it")}`:""}${e.review?" · revisione":""}</div><details data-k="${i}" ${open.has(String(i))?"open":""}><summary style="display:none">tool</summary><pre style="max-width:860px;margin:0 auto 6px">${esc(e.result)}</pre></details>`}
+    else if(e.tool){const tc=classifyLog(e)=="ERROR"?" err":"";const run=i===det.events.length-1?" run":"";h+=`<div class="who toolrow${tc}${run}" onclick="const d=this.nextElementSibling;d.open=!d.open">${mico("tool")}<span class="tt">${words(e.tool,e.args)}</span>${e.usage?`<span class="ttok"> · ${fmt(e.usage.total_tokens)} tok</span>`:""}${e.t?`<span class="ttok"> · ${new Date(e.t*1000).toLocaleTimeString("it")}</span>`:""}${e.review?`<span class="ttok"> · revisione</span>`:""}</div><details data-k="${i}" ${open.has(String(i))?"open":""}><summary style="display:none">tool</summary><pre style="max-width:860px;margin:0 auto 6px">${esc(e.result)}</pre></details>`}
     else if(e.nudge){const nn=String(e.nudge);const lv=/error|errore|fail|exception|scartato|troppi errori/i.test(nn)?"err":/warn|attenzione/i.test(nn)?"warn":"";h+=`<div class="who ${lv}" style="max-width:860px;margin:0 auto 2px">${mico("log")} runner: ${esc(nn)}</div>`}
   });
   String(det.out||"").split(/\r?\n/).filter(Boolean).forEach(t=>{const lv=/error|exception|failed|429|50[234]|timeout|troppi errori/i.test(t)?"err":/warn/i.test(t)?"warn":"";h+=`<div class="who ${lv}" style="max-width:860px;margin:0 auto 2px">${mico("log")} ${esc(t)}</div>`});
