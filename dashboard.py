@@ -1243,9 +1243,9 @@ body.pick .head{display:none}
 .act details summary{cursor:pointer;list-style:none}.act details summary::-webkit-details-marker{display:none}
 .act details summary:hover{color:var(--text)}
 .act pre{margin:6px 0;padding:8px 10px;background:var(--surface-2);border:1px solid var(--border);border-radius:8px;max-height:300px;overflow:auto;white-space:pre-wrap;color:var(--text);font-size:12px}
-.note{max-width:860px;margin:0 auto 12px;font-size:12px;color:var(--warn);border-left:3px solid var(--warn);padding:4px 10px}
-.note.err{color:var(--bad);border-left-color:var(--bad)}
-.note.info{color:var(--muted);border-left-color:var(--border)}
+.note{max-width:860px;margin:0 auto 12px;font-size:12px;color:var(--warn);padding:4px 10px}
+.note.err{color:var(--bad)}
+.note.info{color:var(--muted)}
 .composer{border-top:1px solid var(--border);padding:12px 18px}
 .composer form{max-width:860px;margin:0 auto;display:flex;gap:8px}
 textarea{flex:1;resize:none;height:62px;border-radius:12px;border:1px solid var(--border);background:var(--surface-2);color:var(--text);padding:10px;font:inherit;min-width:0}
@@ -1401,7 +1401,8 @@ dialog.wide{width:min(1400px,96vw);max-height:92vh;overflow:auto}
 .tchip{position:relative;display:flex;align-items:center;gap:.45rem;max-width:100%;overflow:hidden;border:1px solid var(--border);border-radius:999px;background:var(--surface-2);padding:.22rem .75rem;margin:.15rem 0;cursor:pointer}
 .tchip .tico{flex:none}
 .tchip .tmq{flex:1;min-width:0;overflow:hidden;white-space:nowrap;font-size:.8rem;color:var(--muted)}
-.tchip .tmq>span{display:inline-block;animation:tmq 16s linear infinite}
+.tchip .tmq>span{display:inline-block}
+.tchip.run .tmq>span{animation:tmq 16s linear infinite}
 @keyframes tmq{0%,12%{transform:translateX(0)}55%,100%{transform:translateX(calc(-100% + 140px))}}
 .tchip::after{content:"";position:absolute;inset:0;border-radius:999px;pointer-events:none;background:linear-gradient(100deg,transparent 30%,rgb(255 255 255/.13) 50%,transparent 70%);transform:translateX(-110%);animation:tshine 4s ease-in-out infinite}
 @keyframes tshine{55%{transform:translateX(0)}100%{transform:translateX(110%)}}
@@ -1665,8 +1666,8 @@ function renderConv(){
       const txt=(e.msg.content||"").trim();
       if(txt)h+=`<div class="msg"><div class="who">${who}</div><div class="bubble md${rv}${bc}">${md(txt)}</div></div>`;
       else h+=`<div class="msg" style="margin-bottom:4px"><div class="who">${who}</div></div>`;}
-    else if(e.tool){const tc=classifyLog(e)=="ERROR"?" err":"";h+=`<div class="act${tc}"><div class="tchip" onclick="const d=this.nextElementSibling;d.open=!d.open"><span class="tmq"><span>${esc(words(e.tool,e.args))}${e.review?" · revisione":""}</span></span><span class="ttok">${e.usage?fmt(e.usage.total_tokens)+" tok":""}</span></div><details data-k="${i}" ${open.has(String(i))?"open":""}><summary style="display:none">tool</summary><pre>${esc(e.result)}</pre></details></div>`}
-    else if(e.nudge){const nn=String(e.nudge);const cls=/error|errore|fail|exception|scartato|troppi errori/i.test(nn)?"note err":"note";h+=`<div class="${cls}">il runner dice: ${esc(nn)}</div>`}
+    else if(e.tool){const tc=classifyLog(e)=="ERROR"?" err":"";const run=i===det.events.length-1?" run":"";h+=`<div class="act${tc}"><div class="tchip${run}" onclick="const d=this.nextElementSibling;d.open=!d.open"><span class="tmq"><span>${esc(words(e.tool,e.args))}${e.review?" · revisione":""}</span></span><span class="ttok">${e.usage?fmt(e.usage.total_tokens)+" tok":""}</span></div><details data-k="${i}" ${open.has(String(i))?"open":""}><summary style="display:none">tool</summary><pre>${esc(e.result)}</pre></details></div>`}
+    else if(e.nudge){const nn=String(e.nudge);const lv=/error|errore|fail|exception|scartato|troppi errori/i.test(nn)?"err":/warn|attenzione/i.test(nn)?"warn":"";h+=`<div class="msg"><div class="who">⚙️ runner</div><div class="bubble md${lv}">${esc(nn)}</div></div>`}
   });
   if(c._h===h)return;c._h=h;c.innerHTML=h;if(!phone()&&(jump||atBottom)){c.scrollTop=c.scrollHeight}jump=false;
 }
