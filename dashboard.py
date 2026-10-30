@@ -1233,7 +1233,7 @@ body.pick .head{display:none}
 #conv{flex:1;overflow-y:auto;padding:18px}
 .msg{max-width:860px;margin:0 auto 14px}
 .who{font-size:12px;color:var(--muted);margin-bottom:4px;display:flex;align-items:center;gap:6px}
-.who.err{color:var(--bad)}.who.warn{color:var(--warn)}
+.who.err{color:var(--bad)}.who.warn{color:var(--warn)}.who.run{animation:p 1.2s infinite}
 .bubble{background:var(--surface-2);border-radius:12px;padding:10px 14px;word-wrap:break-word;overflow-x:auto}
 .bubble.task{background:var(--surface-2)}
 .bubble.review{border:1px solid var(--accent)}
@@ -1493,7 +1493,7 @@ dialog.wide{width:min(1400px,96vw);max-height:92vh;overflow:auto}
   <details class="setsec" open><summary>🔋 Quote dei piani (chat, Claude, Codex, Mistral)</summary>
   <div id="s_quota" class="quota-grid"><span class="hint">Carico le quote… (codexbar sul client via router; Mistral dal dump/quota della CLI vibe)</span></div>
   <div class="hint">Le finestre al 100% mettono in pausa i compiti di quella CLI. Fonte: codexbar via router, vibe-quota.py per Mistral.</div></details>
-  <details class="setsec"><summary>📁 Progetti e cartelle</summary>
+  <details class="setsec"><summary>Progetti e cartelle</summary>
   <label>Cartella del progetto (per git)</label><input id="s_wd" placeholder="vuoto = cartella sopra i dati">
   <label>Radici per la scansione dei progetti (un percorso per riga)</label><textarea id="s_roots" style="height:75px"></textarea>
   <label>Progetti fissati (nome mostrato | cartella, uno per riga)</label><textarea id="s_pinned" style="height:90px" placeholder="oneplus2-mainline | /home/utente/oneplus2"></textarea>
@@ -1563,7 +1563,14 @@ const ago=t=>{if(!t)return"";const d=Date.now()/1000-t;if(d<60)return Math.round
 const dur=(a,b)=>{if(!a||!b)return"–";const s=Math.round(b-a);return s<60?s+" s":s<3600?Math.round(s/60)+" min":(s/3600).toFixed(1)+" h"};
 const fmt=n=>n>=1e6?(n/1e6).toFixed(1)+"M":n>=1e3?(n/1e3).toFixed(1)+"k":String(n||0);
 function toast(t){const e=$("toast");e.textContent=t;e.style.display="block";clearTimeout(toast.t);toast.t=setTimeout(()=>e.style.display="none",3500)}
-const MICO={steps:"M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01",token:"M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20ZM12 8v8M8.5 10.5 12 8l3.5 2.5",dur:"M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20ZM12 6v6l4 2",last:"M3 3v5h5M3.05 13A9 9 0 1 0 6 5.3L3 8M12 7v5l3 3",proj:"M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2Z",prio:"M17 11l-5-5-5 5M17 18l-5-5-5 5",model:"M6 6h12v12H6ZM9 9h6v6H9ZM9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3",effort:"M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20ZM12 18a6 6 0 1 0 0-12 6 6 0 0 0 0 12ZM12 14a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z"};
+const MICO={steps:"M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01",token:"M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20ZM12 8v8M8.5 10.5 12 8l3.5 2.5",dur:"M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20ZM12 6v6l4 2",last:"M3 3v5h5M3.05 13A9 9 0 1 0 6 5.3L3 8M12 7v5l3 3",proj:"M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2Z",prio:"M17 11l-5-5-5 5M17 18l-5-5-5 5",model:"M6 6h12v12H6ZM9 9h6v6H9ZM9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3",effort:"M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20ZM12 18a6 6 0 1 0 0-12 6 6 0 0 0 0 12ZM12 14a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z",
+ tool:"M14.7 6.3a4.5 4.5 0 0 0-6 6L3 18l3 3 5.7-5.7a4.5 4.5 0 0 0 6-6L14 13l-3-3 3.7-3.7Z",
+ log:"M5 3h14a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1ZM8 8h8M8 12h8M8 16h5",
+ task:"M9 11l3 3L20 6M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11",
+ read:"M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6ZM14 2v6h6M9 13h6M9 17h6",
+ search:"M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16ZM21 21l-4.3-4.3",
+ write:"M17 3a2.8 2.8 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3Z",
+ run:"M4 17l6-5-6-5M12 19h8"};
 function mico(n){return `<svg class="mico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="${MICO[n]}"/></svg>`}
 const PROV=[[/claude|anthropic/i,"C","var(--warn)","claude"],[/qwen/i,"Q","var(--accent)","qwen"],[/deepseek/i,"D","var(--accent)","deepseek"],[/agnes/i,"A","var(--ok)"],
  [/gpt|openai|codex/i,"O","var(--accent)"],[/mistral|devstral|ministral/i,"M","var(--warn)","mistralai"],[/nemotron|nvidia/i,"N","var(--ok)","nvidia"],
@@ -1601,12 +1608,12 @@ function md(src){const L=String(src||"").replace(/\r/g,"").split("\n");let h="",
 function words(tool,args){let a={};try{a=JSON.parse(args||"{}")}catch(e){a={testo:args}}
   const c=x=>`<code>${esc(String(x??"").slice(0,140))}</code>`;
   switch(tool){
-   case"read_file":return `📄 Legge ${c(a.path)}${a.start||a.offset?` dalla riga ${esc(a.start||a.offset)}`:""}${a.end?` alla ${esc(a.end)}`:""}${a.lines||a.limit?` (${esc(a.lines||a.limit)} righe)`:""}`;
-   case"grep":return `🔎 Cerca ${c(a.pattern)}${a.path?` in ${c(a.path)}`:""}`;
-   case"list_dir":return `📁 Guarda la cartella ${c(a.path)}`;
-   case"write_file":return `✍️ Scrive ${c(a.path)}${a.content?` (${String(a.content).length} caratteri)`:""}`;
-   case"run":return `⚙️ Esegue ${c(a.cmd||a.command)}`;
-   default:{const k=Object.keys(a);return `🛠 ${esc(tool)} ${k.slice(0,2).map(x=>`${esc(x)} ${c(a[x])}`).join(" ")}`}}}
+   case"read_file":return `${mico("read")} Legge ${c(a.path)}${a.start||a.offset?` dalla riga ${esc(a.start||a.offset)}`:""}${a.end?` alla ${esc(a.end)}`:""}${a.lines||a.limit?` (${esc(a.lines||a.limit)} righe)`:""}`;
+   case"grep":return `${mico("search")} Cerca ${c(a.pattern)}${a.path?` in ${c(a.path)}`:""}`;
+   case"list_dir":return `${mico("proj")} Guarda la cartella ${c(a.path)}`;
+   case"write_file":return `${mico("write")} Scrive ${c(a.path)}${a.content?` (${String(a.content).length} caratteri)`:""}`;
+   case"run":return `${mico("run")} Esegue ${c(a.cmd||a.command)}`;
+   default:{const k=Object.keys(a);return `${mico("tool")} ${esc(tool)} ${k.slice(0,2).map(x=>`${esc(x)} ${c(a[x])}`).join(" ")}`}}}
 const FILTERS=["tutti","in corso","in coda","fermo","fatto"];
 $("filters").innerHTML=FILTERS.map(f=>`<button data-f="${f}" class="${f==filt?"on":""}">${f}</button>`).join("");
 $("filters").onclick=e=>{if(!e.target.dataset.f)return;filt=e.target.dataset.f;
@@ -1661,7 +1668,7 @@ function renderHead(){const s=det.summary;
 function renderConv(){
   const c=$("conv");const atBottom=c.scrollHeight-c.scrollTop-c.clientHeight<80;
   const open=new Set([...c.querySelectorAll("details[open]")].map(d=>d.dataset.k));
-  let h=`<div class="msg"><div class="who">📝 compito</div><div class="bubble task md">${md((det.text||"").replace(/^[ \t]*#[^\n]*\n+/, ""))}</div></div>`;
+  let h=`<div class="msg"><div class="who">${mico("task")} compito</div><div class="bubble task md">${md((det.text||"").replace(/^[ \t]*#[^\n]*\n+/, ""))}</div></div>`;
   det.events.forEach((e,i)=>{
     const rv=e.review?" review":"";
     if(e.msg){const m=e.picked||e.model||"modello";const lv=classifyLog(e);const bc=lv=="ERROR"?" err":lv=="WARN"?" warn":"";
@@ -1669,10 +1676,10 @@ function renderConv(){
       const txt=(e.msg.content||"").trim();
       if(txt)h+=`<div class="msg"><div class="who">${who}</div><div class="bubble md${rv}${bc}">${md(txt)}</div></div>`;
       else h+=`<div class="msg" style="margin-bottom:4px"><div class="who">${who}</div></div>`;}
-    else if(e.tool){const tc=classifyLog(e)=="ERROR"?" err":"";const run=i===det.events.length-1?" run":"";h+=`<div class="msg"><div class="who">🛠 ${esc(e.tool)}${e.usage?` · ${fmt(e.usage.total_tokens)} tok`:""}${e.t?` · ${new Date(e.t*1000).toLocaleTimeString("it")}`:""}</div><div class="bubble md${tc}${run}" onclick="const d=this.nextElementSibling;d.open=!d.open">${esc(words(e.tool,e.args))}${e.review?" · revisione":""}</div><details data-k="${i}" ${open.has(String(i))?"open":""}><summary style="display:none">tool</summary><pre>${esc(e.result)}</pre></details></div>`}
-    else if(e.nudge){const nn=String(e.nudge);const lv=/error|errore|fail|exception|scartato|troppi errori/i.test(nn)?"err":/warn|attenzione/i.test(nn)?"warn":"";h+=`<div class="msg"><div class="who">⚙️ runner</div><div class="bubble md${lv}">${esc(nn)}</div></div>`}
+    else if(e.tool){const tc=classifyLog(e)=="ERROR"?" err":"";const run=i===det.events.length-1?" run":"";h+=`<div class="who${tc}${run}" style="max-width:860px;margin:0 auto 2px;cursor:pointer" onclick="const d=this.nextElementSibling;d.open=!d.open">${mico("tool")} ${esc(words(e.tool,e.args))}${e.usage?` · ${fmt(e.usage.total_tokens)} tok`:""}${e.t?` · ${new Date(e.t*1000).toLocaleTimeString("it")}`:""}${e.review?" · revisione":""}</div><details data-k="${i}" ${open.has(String(i))?"open":""}><summary style="display:none">tool</summary><pre style="max-width:860px;margin:0 auto 6px">${esc(e.result)}</pre></details>`}
+    else if(e.nudge){const nn=String(e.nudge);const lv=/error|errore|fail|exception|scartato|troppi errori/i.test(nn)?"err":/warn|attenzione/i.test(nn)?"warn":"";h+=`<div class="who ${lv}" style="max-width:860px;margin:0 auto 2px">${mico("log")} runner: ${esc(nn)}</div>`}
   });
-  String(det.out||"").split(/\r?\n/).filter(Boolean).forEach(t=>{const lv=/error|exception|failed|429|50[234]|timeout|troppi errori/i.test(t)?"err":/warn/i.test(t)?"warn":"";h+=`<div class="who ${lv}" style="max-width:860px;margin:0 auto 2px">📜 ${esc(t)}</div>`});
+  String(det.out||"").split(/\r?\n/).filter(Boolean).forEach(t=>{const lv=/error|exception|failed|429|50[234]|timeout|troppi errori/i.test(t)?"err":/warn/i.test(t)?"warn":"";h+=`<div class="who ${lv}" style="max-width:860px;margin:0 auto 2px">${mico("log")} ${esc(t)}</div>`});
   if(c._h===h)return;c._h=h;c.innerHTML=h;if(!phone()&&(jump||atBottom)){c.scrollTop=c.scrollHeight}jump=false;
 }
 function renderSide(){
