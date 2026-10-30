@@ -705,6 +705,53 @@ def force_restart(num):
     return "compito non trovato"
 
 
+def kill_task(num):
+    """Kill a task's runner and delete the task: the file is moved to
+    gemini/trash/<name>.md (versioned if it already exists) and the FATTO
+    line is removed, so the task disappears from the queue for good."""
+    for n, name, path in task_files():
+        if n != num:
+            continue
+        pat = re.compile(r"(agent\.py|cli-run\.sh) .*tasks/%s\.md" % re.escape(name))
+        pids = []
+        for c in glob.glob("/proc/[0-9]*/cmdline"):
+            try:
+                with open(c, "rb") as f:
+                    cmd = f.read().replace(b"\0", b" ").decode(errors="replace")
+                if pat.search(cmd):
+                    pids.append(int(c.split("/")[2]))
+            except (OSError, ValueError):
+                continue
+        for pid in pids:
+            try:
+                os.kill(pid, signal.SIGTERM)
+            except OSError:
+                pass
+        if pids:
+            time.sleep(5)
+            for pid in pids:
+                try:
+                    os.kill(pid, signal.SIGKILL)
+                except OSError:
+                    pass
+        keep = [l for l in read(STATO).splitlines()
+                if not re.match(r"^\s*FATTO\s+%d\s*$" % num, l)]
+        with open(STATO, "w") as f:
+            f.write("\n".join(keep) + "\n")
+        trash = os.path.join(G, "trash")
+        os.makedirs(trash, exist_ok=True)
+        dest = os.path.join(trash, name + ".md")
+        if os.path.exists(dest):
+            base, ext = os.path.splitext(dest)
+            i = 1
+            while os.path.exists("%s.%d%s" % (base, i, ext)):
+                i += 1
+            dest = "%s.%d%s" % (base, i, ext)
+        os.rename(path, dest)
+        return "terminato (%d processi) e cestinato in trash/%s" % (len(pids), os.path.basename(dest))
+    return "compito non trovato"
+
+
 def retry(num, exe=None, steps=None):
     """Run a task again as it is (stopped, failed or done), optionally with
     another executor and step limit. No note is added to the task."""
@@ -1193,6 +1240,8 @@ body.pick .head{display:none}
 .act details summary:hover{color:var(--text)}
 .act pre{margin:6px 0;padding:8px 10px;background:var(--surface-2);border:1px solid var(--border);border-radius:8px;max-height:300px;overflow:auto;white-space:pre-wrap;color:var(--text);font-size:12px}
 .note{max-width:860px;margin:0 auto 12px;font-size:12px;color:var(--warn);border-left:3px solid var(--warn);padding:4px 10px}
+.note.err{color:var(--bad);border-left-color:var(--bad)}
+.note.info{color:var(--muted);border-left-color:var(--border)}
 .composer{border-top:1px solid var(--border);padding:12px 18px}
 .composer form{max-width:860px;margin:0 auto;display:flex;gap:8px}
 textarea{flex:1;resize:none;height:62px;border-radius:12px;border:1px solid var(--border);background:var(--surface-2);color:var(--text);padding:10px;font:inherit;min-width:0}
@@ -1207,7 +1256,8 @@ section{background:var(--surface)}
 .logtools input,.logtools select{min-width:0;flex:1;background:var(--surface-2);color:var(--text);border:1px solid var(--border);border-radius:7px;padding:7px;font:inherit}
 .logtools button{background:none;color:var(--text);border:1px solid var(--border);border-radius:7px;padding:6px 9px;cursor:pointer}
 #logview{height:100%;min-height:50vh;overflow:auto;position:relative;background:var(--surface-2);border-radius:8px;font:12px/20px ui-monospace,SFMono-Regular,monospace;white-space:pre-wrap;overflow-wrap:anywhere}
-.logspacer{width:1px;opacity:0}.logrows{position:absolute;left:0;right:0;top:0}.logrow{padding:0 7px;border-bottom:1px solid var(--border);overflow:hidden}.logrow.error{background:var(--bad)33;color:var(--bad)}
+.logspacer{width:1px;opacity:0}.logrows{position:absolute;left:0;right:0;top:0}.logrow{padding:0 7px;border-bottom:1px solid var(--border);overflow:hidden}.logrow.error{background:var(--bad)33;color:var(--bad)}.logrow.warn{background:var(--warn)33;color:var(--warn)}.logrow.info{color:var(--muted)}
+.kill{margin-left:auto;align-self:center;background:none;border:1px solid var(--bad);color:var(--bad);border-radius:6px;width:22px;height:22px;cursor:pointer;font-size:11px;line-height:1;flex:none}.kill:hover{background:var(--bad)22}
 .md{font-size:14px;line-height:1.6;overflow-wrap:anywhere}
 .md h1,.md h2,.md h3,.md h4{margin:14px 0 6px;line-height:1.3}.md h1{font-size:18px}.md h2{font-size:16px}.md h3,.md h4{font-size:14px}
 .md p{margin:6px 0}.md ul,.md ol{margin:6px 0;padding-left:22px}.md li{margin:2px 0}
@@ -1578,14 +1628,15 @@ function renderList(){
     ||`<div class="m" style="padding:12px">Nessun compito</div>`;
 }
 function showList(){document.body.classList.remove("pick");$("nav-title").textContent=conf.title||"Agent Dashboard";if(phone())window.scrollTo(0,0)}
-$("list").onclick=e=>{const it=e.target.closest(".item");if(!it)return;sel=+it.dataset.n;jump=true;det=null;
+async function killTask(n){if(!confirm("Terminare il compito "+n+" e CANCELLARLO? Il file del compito viene spostato in trash/."))return;const r=await post("api/kill",{num:n});toast(r.d.result||r.d.error||"fatto");await loadJobs()}
+$("list").onclick=e=>{const k=e.target.closest(".kill");if(k){e.stopPropagation();killTask(+k.dataset.n);return}const it=e.target.closest(".item");if(!it)return;sel=+it.dataset.n;jump=true;det=null;
   toggleAna(false);document.body.classList.add("pick");if(phone())window.scrollTo(0,0);renderList();loadDetail()};
 function badge(s){const c=s=="fatto"?"ok":s=="fermo"?"bad":s=="in corso"?"warn":"";return `<span class="badge ${c}">${s}</span>`}
 function renderHead(){const s=det.summary;
   $("nav-title").textContent=s.title;
   $("head").innerHTML="";
   $("composer-meta").innerHTML=`${badge(s.state)}${s.verdict?`<span class="badge ${s.kind=="SCARTATO"?"bad":s.kind?"ok":""}">${esc(s.verdict.replace("VERDETTO: ",""))}</span>`:""}
-  <span class="chip" title="passi">${mico("steps")} <b>${s.steps}</b></span><span class="chip" title="token">${mico("token")} <b>${fmt(s.tokens)}</b></span><span class="chip" title="durata">${mico("dur")} ${dur(s.start,s.end)}</span><span class="chip" title="ultimo passo">${mico("last")} ${ago(s.end)}</span>${det.project?`<span class="chip">${mico("proj")} ${esc(det.project.name)} · ${esc(det.project.git.provider||'Git')} ${det.project.git.sync?.ahead===null?'n/d':!det.project.git.sync?.ahead&&!det.project.git.sync?.behind?'aggiornato':`↑${det.project.git.sync?.ahead||0}/↓${det.project.git.sync?.behind||0}`}</span>`:''}
+  <span class="chip" title="passi">${mico("steps")} <b>${s.steps}</b></span><span class="chip" title="token">${mico("token")} <b>${fmt(s.tokens)}</b></span><span class="chip" title="durata">${mico("dur")} ${dur(s.start,s.end)}</span><span class="chip" title="ultimo passo">${mico("last")} ${ago(s.end)}</span>${det.project?`<span class="chip">${esc(det.project.name)} · ${esc(det.project.git.provider||'Git')} ${det.project.git.sync?.ahead===null?'n/d':!det.project.git.sync?.ahead&&!det.project.git.sync?.behind?'aggiornato':`↑${det.project.git.sync?.ahead||0}/↓${det.project.git.sync?.behind||0}`}</span>`:''}
   <label class="chip" title="priorità">${mico("prio")} <select id="hp">${[2,1,0].map(p=>`<option value="${p}" ${p==s.prio?"selected":""}>${PRIO[p]}</option>`).join("")}</select></label>
   <label class="chip" title="esecutore">${mico("model")} <select id="he">${execOptions(s.exec)}</select></label>
   <label class="chip" title="impegno">${mico("effort")} <select id="hf">${["","low","medium","high","xhigh","max"].map(x=>`<option value="${x}" ${x===s.effort?"selected":""}>${x||"predefinito"}</option>`).join("")}</select></label>
@@ -1609,7 +1660,7 @@ function renderConv(){
       if(txt)h+=`<div class="msg"><div class="who">${who}</div><div class="bubble md${rv}">${md(txt)}</div></div>`;
       else h+=`<div class="msg" style="margin-bottom:4px"><div class="who">${who}</div></div>`;}
     else if(e.tool){h+=`<div class="act"><div class="tchip" onclick="const d=this.nextElementSibling;d.open=!d.open"><span class="tmq"><span>${esc(words(e.tool,e.args))}${e.review?" · revisione":""}</span></span><span class="ttok">${e.usage?fmt(e.usage.total_tokens)+" tok":""}</span></div><details data-k="${i}" ${open.has(String(i))?"open":""}><summary style="display:none">tool</summary><pre>${esc(e.result)}</pre></details></div>`}
-    else if(e.nudge){h+=`<div class="note">il runner dice: ${esc(e.nudge)}</div>`}
+    else if(e.nudge){const nn=String(e.nudge);const cls=/error|errore|fail|exception|scartato|troppi errori/i.test(nn)?"note err":"note";h+=`<div class="${cls}">il runner dice: ${esc(nn)}</div>`}
   });
   if(c._h===h)return;c._h=h;c.innerHTML=h;if(!phone()&&(jump||atBottom)){c.scrollTop=c.scrollHeight}jump=false;
 }
@@ -1655,7 +1706,7 @@ function renderLogs(){if(!det)return;const n=det.summary.num;
  const oldTop=view.scrollTop,wasBottom=view.scrollHeight-view.scrollTop-view.clientHeight<30;
  const q=search.value,lvl=level.value,all=logLines(),rows=all.filter(x=>(lvl=="TUTTI"||x.lvl==lvl)&&(!q||x.text.toLowerCase().includes(q.toLowerCase())));
  currentLogRows=rows;const sp=view.querySelector(".logspacer"),layer=view.querySelector(".logrows"),rowH=20,win=Math.ceil(view.clientHeight/rowH)+10;
- function paint(){const start=Math.max(0,Math.floor(view.scrollTop/rowH)-5),end=Math.min(rows.length,start+win);sp.style.height=(rows.length*rowH)+"px";layer.style.transform=`translateY(${start*rowH}px)`;layer.innerHTML=rows.slice(start,end).map(x=>`<div class="logrow ${x.lvl=="ERROR"?"error":""}" style="height:${rowH}px">${esc(x.text)}</div>`).join("")}
+ function paint(){const start=Math.max(0,Math.floor(view.scrollTop/rowH)-5),end=Math.min(rows.length,start+win);sp.style.height=(rows.length*rowH)+"px";layer.style.transform=`translateY(${start*rowH}px)`;layer.innerHTML=rows.slice(start,end).map(x=>`<div class="logrow ${x.lvl=="ERROR"?"error":x.lvl=="WARN"?"warn":(x.lvl=="INFO"||x.lvl=="DEBUG")?"info":""}" style="height:${rowH}px">${esc(x.text)}</div>`).join("")}
  view.style.whiteSpace=logWrap?"pre-wrap":"pre";view.onscroll=paint;
  if(logAuto&&wasBottom)view.scrollTop=view.scrollHeight;else view.scrollTop=oldTop;paint();
  if(focused){search.focus();search.setSelectionRange(selection,selection)}
@@ -1700,7 +1751,7 @@ if($("anab"))$("anab").onclick=()=>toggleAna(!document.body.classList.contains("
 function applyConf(){document.documentElement.dataset.theme=conf.theme||"dark";$("nav-title").textContent=conf.title||"Agent Dashboard";document.title="Progetti · "+(conf.title||"Agent Dashboard");$("home-title").textContent="Progetti";clearInterval(timer);timer=setInterval(()=>{loadJobs();loadDetail()},1000*(conf.refresh_s||3))}
 async function loadConf(){try{const d=await fetch("api/settings").then(r=>r.json());conf=d.settings;cli=d.cli;apim=d.models;modelInventory=(await fetch("api/models").then(r=>r.json())).models||[];
   $("s_keyhint").textContent=d.key.available?(d.key.hint?`(attuale ${d.key.hint})`:"(nessuna)"):"(keyring non disponibile)";
-  applyConf();const g=d.git;$("proj").innerHTML=g.repo?`📂 ${esc(g.name)} · <code>${esc(g.branch||"")}</code> · ${g.dirty?g.dirty+" modificati":"pulito"}${projectSync(g)}`:"";}catch(e){applyConf()}}
+  applyConf();const g=d.git;$("proj").innerHTML=g.repo?`${esc(g.name)} · <code>${esc(g.branch||"")}</code> · ${g.dirty?g.dirty+" modificati":"pulito"}${projectSync(g)}`:"";}catch(e){applyConf()}}
 let mpOnly=true,mpSearch="";
 function renderModelPriority(){const all=[...apim,...Object.keys(cli).map(k=>"cli:"+k)];const base=conf.model_priority||[];const order=[...base,...all.filter(x=>!base.includes(x))];const box=$("model-priority");
  if(!$("mp-controls")){const c=document.createElement("div");c.id="mp-controls";c.style.cssText="display:flex;gap:.6rem;align-items:center;flex-wrap:wrap;margin:.2rem 0";c.innerHTML=`<label><input type="checkbox" id="mp-only" checked> solo disponibili</label><input id="mp-search" placeholder="Cerca modello…" style="flex:1;min-width:8rem">`;box.parentNode.insertBefore(c,box);$("mp-only").onchange=e=>{mpOnly=e.target.checked;renderModelPriority()};$("mp-search").oninput=e=>{mpSearch=e.target.value;renderModelPriority()}}
@@ -1946,6 +1997,8 @@ class H(BaseHTTPRequestHandler):
                 return self.js(200, {"result": retry(int(body["num"]), body.get("exec"), body.get("steps"))})
             if self.path == "/api/forcerestart":
                 return self.js(200, {"result": force_restart(int(body["num"]))})
+            if self.path == "/api/kill":
+                return self.js(200, {"result": kill_task(int(body["num"]))})
             if self.path == "/api/router-test":
                 host = str(body.get("host", "")).strip()
                 if not re.fullmatch(r"[A-Za-z0-9_.-]{1,80}", host):
