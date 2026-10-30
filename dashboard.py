@@ -1217,7 +1217,7 @@ main{border-right:1px solid var(--border)}
 .head{padding:10px 18px;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;gap:8px}
 .head h2{margin:0;font-size:16px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .head .meta{color:var(--muted);font-size:12px;margin-top:6px;display:flex;flex-wrap:wrap;gap:6px;align-items:center}
-#backb,#drawerb{display:none}body.pick #backb,body.pick #drawerb{display:inline-flex}
+#backb{display:none}body.pick #backb{display:inline-flex}
 body.pick .head{display:none}
 .topbar-stats{color:var(--muted);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;flex:0 1 auto}
 .mico{width:13px;height:13px;flex:none;color:var(--muted)}
@@ -1446,7 +1446,7 @@ section .grip:hover{background:var(--accent)44}
   section{width:100vw !important}
 }
 </style></head><body>
-<header class="topbar"><span class="topbar-brand">◈ Agent Dashboard</span><input id="q" class="topbar-search" placeholder="Cerca compiti…" oninput="renderList()"><small id="top" class="topbar-stats">…</small><div id="nav-quota" class="topbar-quota"></div><button class="btn btn-ghost" id="backb" onclick="showList()" title="Torna all'elenco compiti">← Compiti</button><button class="btn btn-ghost" id="drawerb" onclick="openDrawer()" title="Dettagli compito">☰</button><nav class="topbar-nav"><button class="btn btn-ghost" title="Progetti" onclick="showProjects()"><span aria-hidden="true">▦</span><span>Progetti</span></button><button class="btn btn-ghost" title="Tutti i compiti" onclick="showAllTasks()"><span aria-hidden="true">☷</span><span>Tutti i compiti</span></button><button class="btn btn-ghost" title="Analytics" onclick="toggleAna(true)"><span aria-hidden="true">▥</span><span>Analytics</span></button><button class="btn btn-ghost" title="Impostazioni" onclick="openSettings()"><span aria-hidden="true">⚙</span><span>Impostazioni</span></button></nav></header>
+<header class="topbar"><span class="topbar-brand">◈ Agent Dashboard</span><input id="q" class="topbar-search" placeholder="Cerca compiti…" oninput="renderList()"><small id="top" class="topbar-stats">…</small><div id="nav-quota" class="topbar-quota"></div><button class="btn btn-ghost" id="backb" onclick="showList()" title="Torna all'elenco compiti">← Compiti</button><nav class="topbar-nav"><button class="btn btn-ghost" id="b-proj" title="Progetti" onclick="showProjects()"></button><button class="btn btn-ghost" id="b-all" title="Tutti i compiti" onclick="showAllTasks()"></button><button class="btn btn-ghost" id="b-ana" title="Analytics" onclick="toggleAna(true)"></button><button class="btn btn-ghost" id="b-set" title="Impostazioni" onclick="openSettings()"></button></nav></header>
 <aside>
   <div class="proj" id="proj"></div>
   <button class="btn btn-primary" onclick="openNew()">＋ Nuovo compito</button>
@@ -1459,10 +1459,6 @@ section .grip:hover{background:var(--accent)44}
   <div class="chat-title"><button class="btn btn-ghost" id="backb2" onclick="showList()" title="Torna all'elenco">←</button><span id="nav-title">Agent Dashboard</span></div>
   <div class="head" id="head"><h2>Seleziona un compito</h2><div class="meta"></div></div>
   <div id="conv"><div class="empty">Nessun compito selezionato</div></div>
-  <div class="composer"><div id="composer-meta" class="metachips"></div><form id="fc" style="display:none">
-    <textarea id="corr" placeholder="Correzione per l'agente: il compito riparte con questa nota… (Ctrl+Invio)"></textarea>
-    <button class="btn btn-primary" id="sendb" disabled>Invia</button></form>
-    <div class="hint">La correzione viene aggiunta al compito e il compito torna in coda.</div></div>
  </div>
  <div id="ana"></div>
 </main>
@@ -1473,7 +1469,11 @@ section .grip:hover{background:var(--accent)44}
   <button data-t="rev">Review</button></div>
   <div id="side"></div>
 </section>
-<button id="fab" title="Dettagli / Report / Review" onclick="openDrawer()">☰</button>
+<div class="fabs"><button id="fab" title="Dettagli / Report / Review" onclick="openDrawer()"></button><button id="fabcorr" title="Correzione per l'agente" onclick="$('cdlg').showModal()"></button></div>
+<dialog id="cdlg"><form method="dialog" id="cf">
+  <h3 style="margin-top:0">Correzione per l'agente</h3>
+  <textarea id="corr" placeholder="Il compito riparte con questa nota… (Ctrl+Invio)"></textarea>
+  <div class="row"><button class="btn btn-secondary" value="cancel" formnovalidate>Annulla</button><button class="btn btn-primary" id="sendb" value="ok" disabled>Invia</button></div></form></dialog>
 <dialog id="dlg"><form method="dialog" id="fn">
   <h3 style="margin-top:0">Nuovo compito</h3>
   <label>Titolo</label><input id="nt" required placeholder="es. Wi-Fi: controlla il clock di riferimento">
@@ -1601,7 +1601,12 @@ const MICO={steps:"M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01",token:"M12
  read:"M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6ZM14 2v6h6M9 13h6M9 17h6",
  search:"M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16ZM21 21l-4.3-4.3",
  write:"M17 3a2.8 2.8 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3Z",
- run:"M4 17l6-5-6-5M12 19h8"};
+ run:"M4 17l6-5-6-5M12 19h8",
+ send:"M22 2 11 13M22 2l-7 20-4-9-9-4 20-7Z",
+ menu:"M3 6h18M3 12h18M3 18h18",
+ grid:"M3 3h7v7H3zM14 3h7v7h-7zM14 14h7v7h-7zM3 14h7v7H3z",
+ chart:"M3 3v18h18M8 17V9M13 17V5M18 17v-7",
+ gear:"M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20ZM12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9 7 7M17 17l2.1 2.1M19.1 4.9 17 7M7 17l-2.1 2.1"};
 function mico(n){return `<svg class="mico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="${MICO[n]}"/></svg>`}
 const PROV=[[/claude|anthropic/i,"C","var(--warn)","claude"],[/qwen/i,"Q","var(--accent)","qwen"],[/deepseek/i,"D","var(--accent)","deepseek"],[/agnes/i,"A","var(--ok)"],
  [/gpt|openai|codex/i,"O","var(--accent)"],[/mistral|devstral|ministral/i,"M","var(--warn)","mistralai"],[/nemotron|nvidia/i,"N","var(--ok)","nvidia"],
@@ -1687,7 +1692,6 @@ function renderHead(){const s=det.summary;
   const mini=`${badge(s.state)}${s.verdict?`<span class="badge ${s.kind=="SCARTATO"?"bad":s.kind?"ok":""}">${esc(s.verdict.replace("VERDETTO: ",""))}</span>`:""}${s.wait&&s.wait.until?`<span class="badge warn" title="in attesa del rate limit">⏳ ${esc(s.wait.model)} ~${new Date(s.wait.until*1000).toLocaleTimeString("it",{hour:"2-digit",minute:"2-digit"})}</span>`:""}${s.parked?`<span class="badge bad">parkata dal watchdog</span>`:""}${s.stale?`<span class="badge bad">ferma ${Math.max(1,Math.round((Date.now()/1000-(s.end||0))/60))} min · ${fmt(s.tpm_task||0)} tok/min</span>`:""}`;
   $("head").innerHTML=`<h2>${esc(s.title)}</h2><div class="mini-chips">${mini}</div>
   <div class="actions">${s.state!="in corso"?`<button class="btn btn-secondary" id="hr" title="Rilancia il compito, anche con un altro modello o più passi">↻ Riprova</button>`:`<button class="btn btn-secondary" id="fr" title="Termina il processo del compito e lo rimette in coda">⏻ Riavvia</button>`}<button class="btn btn-secondary" id="kx" title="Termina il processo (se vivo) e cancella il compito (va in trash/)">✕ Termina</button></div>`;
-  $("composer-meta").innerHTML=`<button class="btn btn-secondary" id="corrb" onclick="const f=$('fc');f.style.display=f.style.display==='none'?'flex':'none';this.textContent=f.style.display==='none'?'✎ Correzione':'✕ Chiudi'">✎ Correzione</button>`;
   if($("hr"))$("hr").onclick=()=>openRetry(s);
   if($("fr"))$("fr").onclick=async()=>{if(!confirm("Terminare il compito "+s.num+" e rimetterlo in coda?"))return;const r=await post("api/forcerestart",{num:s.num});toast(r.d.result||"fatto");await loadJobs()};
   if($("kx"))$("kx").onclick=()=>killTask(s.num)}
@@ -1841,9 +1845,11 @@ async function loadJobs(){try{const r=await fetch("api/jobs");const d=await r.js
   renderList()}catch(e){$("top").textContent="server non raggiungibile"}}
 async function loadDetail(){if(sel==null||document.body.classList.contains("ana"))return;try{const r=await fetch("api/job/"+sel);if(!r.ok)return;det=await r.json();
   $("sendb").disabled=false;const a=document.activeElement;if(!(a&&a.tagName=="SELECT"))renderHead();renderConv();renderSide();if(tab=="out")loadLogs()}catch(e){}}
-$("fc").onsubmit=async e=>{e.preventDefault();const t=$("corr").value.trim();if(!t||sel==null)return;
-  const r=await post("api/correct",{num:sel,text:t});$("corr").value="";toast("Correzione inviata: "+(r.d.result||r.d.error));loadJobs();loadDetail()};
-$("corr").onkeydown=e=>{if(e.key=="Enter"&&(e.ctrlKey||e.metaKey))$("fc").requestSubmit()};
+$("cf").onsubmit=async e=>{e.preventDefault();const t=$("corr").value.trim();if(!t||sel==null)return;
+  const r=await post("api/correct",{num:sel,text:t});$("corr").value="";$("cdlg").close();toast("Correzione inviata: "+(r.d.result||r.d.error));loadJobs();loadDetail()};
+$("corr").onkeydown=e=>{if(e.key=="Enter"&&(e.ctrlKey||e.metaKey))$("cf").requestSubmit()};
+$("b-proj").innerHTML=mico("grid");$("b-all").innerHTML=mico("steps");$("b-ana").innerHTML=mico("chart");$("b-set").innerHTML=mico("gear");
+$("fab").innerHTML=mico("menu");$("fabcorr").innerHTML=mico("send");
 $("fn").onsubmit=async e=>{if(e.submitter&&e.submitter.value!="ok")return;e.preventDefault();
   const category=$("nc").value.trim(),body=(category?"Categoria: "+category+"\n\n":"")+$("nb").value;
   const r=await post("api/new",{title:$("nt").value,body,project:$("nproject").value,prio:+$("np").value,exec:$("ne").value});
