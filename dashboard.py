@@ -1236,6 +1236,9 @@ body.pick .head{display:none}
 .bubble{background:var(--surface-2);border-radius:12px;padding:10px 14px;word-wrap:break-word;overflow-x:auto}
 .bubble.task{background:var(--surface-2)}
 .bubble.review{border:1px solid var(--accent)}
+.bubble.err{border:1px solid var(--bad);background:var(--bad)1a}
+.bubble.warn{border:1px solid var(--warn);background:var(--warn)1a}
+.act.err pre{border-color:var(--bad);color:var(--bad)}
 .act{max-width:860px;margin:0 auto 6px;font-size:13px;color:var(--muted);padding-left:30px;overflow-wrap:anywhere}
 .act details summary{cursor:pointer;list-style:none}.act details summary::-webkit-details-marker{display:none}
 .act details summary:hover{color:var(--text)}
@@ -1442,7 +1445,7 @@ dialog.wide{width:min(1400px,96vw);max-height:92vh;overflow:auto}
 <section>
   <div class="drawer-head"><span id="drawer-title">Task</span><button onclick="closeDrawer()" aria-label="Chiudi">×</button></div>
   <div class="tabs"><button class="on" data-t="info">Details</button><button data-t="rep">Report</button>
-  <button data-t="rev">Review</button><button data-t="out">Logs</button></div>
+  <button data-t="rev">Review</button></div>
   <div id="side"></div>
 </section>
 <dialog id="dlg"><form method="dialog" id="fn">
@@ -1657,12 +1660,12 @@ function renderConv(){
   let h=`<div class="msg"><div class="who">📝 compito</div><div class="bubble task md">${md((det.text||"").replace(/^[ \t]*#[^\n]*\n+/, ""))}</div></div>`;
   det.events.forEach((e,i)=>{
     const rv=e.review?" review":"";
-    if(e.msg){const m=e.picked||e.model||"modello";
+    if(e.msg){const m=e.picked||e.model||"modello";const lv=classifyLog(e);const bc=lv=="ERROR"?" err":lv=="WARN"?" warn":"";
       const who=`${mi(m)}<span>${esc(m)}${e.usage?` · ${fmt(e.usage.total_tokens)} token`:""}${e.t?` · ${new Date(e.t*1000).toLocaleTimeString("it")}`:""}${e.review?" · revisione":""}</span>`;
       const txt=(e.msg.content||"").trim();
-      if(txt)h+=`<div class="msg"><div class="who">${who}</div><div class="bubble md${rv}">${md(txt)}</div></div>`;
+      if(txt)h+=`<div class="msg"><div class="who">${who}</div><div class="bubble md${rv}${bc}">${md(txt)}</div></div>`;
       else h+=`<div class="msg" style="margin-bottom:4px"><div class="who">${who}</div></div>`;}
-    else if(e.tool){h+=`<div class="act"><div class="tchip" onclick="const d=this.nextElementSibling;d.open=!d.open"><span class="tmq"><span>${esc(words(e.tool,e.args))}${e.review?" · revisione":""}</span></span><span class="ttok">${e.usage?fmt(e.usage.total_tokens)+" tok":""}</span></div><details data-k="${i}" ${open.has(String(i))?"open":""}><summary style="display:none">tool</summary><pre>${esc(e.result)}</pre></details></div>`}
+    else if(e.tool){const tc=classifyLog(e)=="ERROR"?" err":"";h+=`<div class="act${tc}"><div class="tchip" onclick="const d=this.nextElementSibling;d.open=!d.open"><span class="tmq"><span>${esc(words(e.tool,e.args))}${e.review?" · revisione":""}</span></span><span class="ttok">${e.usage?fmt(e.usage.total_tokens)+" tok":""}</span></div><details data-k="${i}" ${open.has(String(i))?"open":""}><summary style="display:none">tool</summary><pre>${esc(e.result)}</pre></details></div>`}
     else if(e.nudge){const nn=String(e.nudge);const cls=/error|errore|fail|exception|scartato|troppi errori/i.test(nn)?"note err":"note";h+=`<div class="${cls}">il runner dice: ${esc(nn)}</div>`}
   });
   if(c._h===h)return;c._h=h;c.innerHTML=h;if(!phone()&&(jump||atBottom)){c.scrollTop=c.scrollHeight}jump=false;
