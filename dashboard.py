@@ -1682,7 +1682,7 @@ function renderConv(){
     else if(e.tool){const tc=classifyLog(e)=="ERROR"?" err":"";const run=i===det.events.length-1?" run":"";h+=`<div class="who toolrow${tc}${run}" onclick="const d=this.nextElementSibling;d.open=!d.open">${mico("tool")}<span class="tt">${words(e.tool,e.args)}</span>${e.usage?`<span class="ttok"> · ${fmt(e.usage.total_tokens)} tok</span>`:""}${e.t?`<span class="ttok"> · ${new Date(e.t*1000).toLocaleTimeString("it")}</span>`:""}${e.review?`<span class="ttok"> · revisione</span>`:""}</div><details data-k="${i}" ${open.has(String(i))?"open":""}><summary style="display:none">tool</summary><pre style="max-width:860px;margin:0 auto 6px">${esc(e.result)}</pre></details>`}
     else if(e.nudge){const nn=String(e.nudge);const lv=/error|errore|fail|exception|scartato|troppi errori/i.test(nn)?"err":/warn|attenzione/i.test(nn)?"warn":"";h+=`<div class="who ${lv}" style="max-width:860px;margin:0 auto 2px">${mico("log")} runner: ${esc(nn)}</div>`}
   });
-  String(det.out||"").split(/\r?\n/).filter(Boolean).forEach(t=>{const lv=/error|exception|failed|429|50[234]|timeout|troppi errori/i.test(t)?"err":/warn/i.test(t)?"warn":"";h+=`<div class="who ${lv}" style="max-width:860px;margin:0 auto 2px">${mico("log")} ${esc(t)}</div>`});
+  String(det.out||"").split(/\r?\n/).filter(Boolean).forEach(t=>{const lv=/error|exception|failed|429|50[234]|timeout|troppi errori/i.test(t)?"err":/warn/i.test(t)?"warn":"";const ts=t.length>160?t.slice(0,157)+"…":t;h+=`<div class="who ${lv}" style="max-width:860px;margin:0 auto 2px">${mico("log")} ${esc(ts)}</div>`});
   if(c._h===h)return;c._h=h;c.innerHTML=h;if(!phone()&&(jump||atBottom)){c.scrollTop=c.scrollHeight}jump=false;
 }
 function renderSide(){
