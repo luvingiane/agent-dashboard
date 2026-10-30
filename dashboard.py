@@ -1535,7 +1535,7 @@ section .grip:hover{background:var(--accent)44}
 <script>
 let jobs=[],sel=null,det=null,tab="info",filt="tutti",jump=true,conf={},cli={},apim=[],timer=null,anaSort="quality",logData=null,logTask=null,logWrap=true,logAuto=true,activeProject="";
 /* resize side panel (desktop): drag the grip on its left edge */
-(function(){const sg=$("sidegrip");if(!sg)return;
+(function(){const sg=document.getElementById("sidegrip");if(!sg)return;
   const root=document.documentElement;
   root.style.setProperty("--sidew",localStorage.getItem("sidew")||"360px");
   let drag=false;
