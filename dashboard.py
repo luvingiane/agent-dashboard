@@ -1191,7 +1191,7 @@ PAGE = r"""<!doctype html>
 
 *{box-sizing:border-box}html,body{height:100%;margin:0}
 body{background:var(--bg);color:var(--text);font:14px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;
-display:grid;grid-template-columns:300px 1fr var(--sidew,380px);grid-template-rows:100%;overflow:hidden}
+display:grid;grid-template-columns:var(--listw,300px) 1fr var(--sidew,380px);grid-template-rows:100%;overflow:hidden}
 aside,main,section{min-height:0;display:flex;flex-direction:column}
 aside{background:var(--surface);border-right:1px solid var(--border)}
 .brand{padding:14px 14px 6px;font-weight:600;font-size:15px;display:flex;align-items:flex-start;gap:8px}
@@ -1217,7 +1217,7 @@ main{border-right:1px solid var(--border)}
 .head{padding:10px 18px;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;gap:8px}
 .head h2{margin:0;font-size:16px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .head .meta{color:var(--muted);font-size:12px;margin-top:6px;display:flex;flex-wrap:wrap;gap:6px;align-items:center}
-#backb{display:none}body.pick #backb{display:inline-flex}
+
 body.pick .head{display:none}
 .topbar-stats{color:var(--muted);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;flex:0 1 auto}
 .mico{width:13px;height:13px;flex:none;color:var(--muted)}
@@ -1394,6 +1394,10 @@ dialog.wide{width:min(1400px,96vw);max-height:92vh;overflow:auto}
 .setsec>summary{cursor:pointer;font-weight:600;user-select:none;list-style:none;display:flex;gap:.5rem;align-items:center}
 .setsec>summary::-webkit-details-marker{display:none}
 .setsec[open]>summary{margin-bottom:10px}
+dialog{position:relative}
+.dlg-x{position:absolute;top:10px;right:10px;width:32px;height:32px;border-radius:8px;border:1px solid var(--border);background:var(--surface-2);color:var(--text);display:grid;place-items:center;cursor:pointer}
+.tstat{display:inline-flex;align-items:center;gap:4px;margin-left:10px;white-space:nowrap}
+.tstat .mico{width:13px;height:13px}
 .quota-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:10px}
 .qcard{background:var(--surface);border:1px solid var(--border);border-radius:var(--r);padding:10px 12px;display:flex;flex-direction:column;gap:6px}
 .qcard>b{font-size:15px}.qcard small{color:var(--muted)}
@@ -1430,23 +1434,26 @@ dialog.wide{width:min(1400px,96vw);max-height:92vh;overflow:auto}
 }
 /* task view riorganizzata (30/10): back dopo il titolo, 3 mini-chip, resto in details */
 .chat-title{display:flex;align-items:center;gap:8px}
-.chat-title #backb2{display:none}
+.chat-title #backb2{display:inline-flex}
+#chat{position:relative}
+main{position:relative}
 .mini-chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:6px}
 .mini-chips .badge{font-size:.68rem;padding:.1rem .5rem}
 .head .actions{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}
-#fab{display:none;position:fixed;right:16px;bottom:16px;z-index:40;width:52px;height:52px;border-radius:50%;border:1px solid var(--border);background:var(--accent);color:#fff;font-size:20px;box-shadow:var(--shadow);cursor:pointer}
-section .grip{position:absolute;left:-4px;top:0;bottom:0;width:8px;cursor:col-resize;z-index:5}
-section .grip:hover{background:var(--accent)44}
+.fabs{position:absolute;right:14px;bottom:14px;display:flex;flex-direction:column;gap:10px;z-index:40}
+.fabs button{width:52px;height:52px;border-radius:50%;border:1px solid var(--border);background:var(--accent);color:#fff;display:grid;place-items:center;box-shadow:var(--shadow);cursor:pointer;padding:0}
+.fabs .mico{width:22px;height:22px}
+section .grip,main .grip{position:absolute;top:0;bottom:0;width:8px;cursor:col-resize;z-index:5;left:-4px}
+section .grip:hover,main .grip:hover{background:var(--accent)44}
 @media(max-width:768px){
-  #fab{display:block}
-  .chat-title #backb2{display:inline-flex}
-  #backb{display:none}
-  .topbar-nav span{display:none}
+  .topbar-brand{display:none}
+  .topbar-nav .btn{padding:0 7px}
+  .chat-title{position:sticky;top:52px;z-index:30;background:var(--bg);padding:6px 0}
   .hint{display:none}
   section{width:100vw !important}
 }
 </style></head><body>
-<header class="topbar"><span class="topbar-brand">◈ Agent Dashboard</span><input id="q" class="topbar-search" placeholder="Cerca compiti…" oninput="renderList()"><small id="top" class="topbar-stats">…</small><div id="nav-quota" class="topbar-quota"></div><button class="btn btn-ghost" id="backb" onclick="showList()" title="Torna all'elenco compiti">← Compiti</button><nav class="topbar-nav"><button class="btn btn-ghost" id="b-proj" title="Progetti" onclick="showProjects()"></button><button class="btn btn-ghost" id="b-all" title="Tutti i compiti" onclick="showAllTasks()"></button><button class="btn btn-ghost" id="b-ana" title="Analytics" onclick="toggleAna(true)"></button><button class="btn btn-ghost" id="b-set" title="Impostazioni" onclick="openSettings()"></button></nav></header>
+<header class="topbar"><span class="topbar-brand">◈ Agent Dashboard</span><input id="q" class="topbar-search" placeholder="Cerca compiti…" oninput="renderList()"><small id="top" class="topbar-stats">…</small><div id="nav-quota" class="topbar-quota"></div><nav class="topbar-nav"><button class="btn btn-ghost" id="b-proj" title="Progetti" onclick="showProjects()"></button><button class="btn btn-ghost" id="b-all" title="Tutti i compiti" onclick="showAllTasks()"></button><button class="btn btn-ghost" id="b-ana" title="Analytics" onclick="toggleAna(true)"></button><button class="btn btn-ghost" id="b-set" title="Impostazioni" onclick="openSettings()"></button></nav></header>
 <aside>
   <div class="proj" id="proj"></div>
   <button class="btn btn-primary" onclick="openNew()">＋ Nuovo compito</button>
@@ -1455,10 +1462,12 @@ section .grip:hover{background:var(--accent)44}
   <div id="list"></div>
 </aside>
 <main>
+ <div class="grip" id="listgrip" title="Trascina per allargare/restringere la lista"></div>
  <div id="chat">
   <div class="chat-title"><button class="btn btn-ghost" id="backb2" onclick="showList()" title="Torna all'elenco">←</button><span id="nav-title">Agent Dashboard</span></div>
   <div class="head" id="head"><h2>Seleziona un compito</h2><div class="meta"></div></div>
   <div id="conv"><div class="empty">Nessun compito selezionato</div></div>
+  <div class="fabs"><button id="fab" title="Dettagli / Report / Review" onclick="openDrawer()"></button><button id="fabcorr" title="Correzione per l'agente" onclick="$('cdlg').showModal()"></button></div>
  </div>
  <div id="ana"></div>
 </main>
@@ -1469,12 +1478,11 @@ section .grip:hover{background:var(--accent)44}
   <button data-t="rev">Review</button></div>
   <div id="side"></div>
 </section>
-<div class="fabs"><button id="fab" title="Dettagli / Report / Review" onclick="openDrawer()"></button><button id="fabcorr" title="Correzione per l'agente" onclick="$('cdlg').showModal()"></button></div>
-<dialog id="cdlg"><form method="dialog" id="cf">
+<dialog id="cdlg" onclick="if(event.target===this)this.close()"><form method="dialog" id="cf">
   <h3 style="margin-top:0">Correzione per l'agente</h3>
   <textarea id="corr" placeholder="Il compito riparte con questa nota… (Ctrl+Invio)"></textarea>
   <div class="row"><button class="btn btn-secondary" value="cancel" formnovalidate>Annulla</button><button class="btn btn-primary" id="sendb" value="ok" disabled>Invia</button></div></form></dialog>
-<dialog id="dlg"><form method="dialog" id="fn">
+<dialog id="dlg" onclick="if(event.target===this)this.close()"><form method="dialog" id="fn">
   <h3 style="margin-top:0">Nuovo compito</h3>
   <label>Titolo</label><input id="nt" required placeholder="es. Wi-Fi: controlla il clock di riferimento">
   <label>Progetto</label><select id="nproject"><option value="">Senza progetto</option></select>
@@ -1485,19 +1493,20 @@ section .grip:hover{background:var(--accent)44}
   <textarea id="nb" required></textarea>
   <div class="row"><button class="btn btn-secondary" value="cancel" formnovalidate>Annulla</button>
   <button class="btn btn-primary" value="ok">Crea e avvia</button></div></form></dialog>
-<dialog id="rdlg"><form method="dialog" id="fr">
+<dialog id="rdlg" onclick="if(event.target===this)this.close()"><form method="dialog" id="fr">
   <h3 style="margin-top:0" id="rt">Riprova</h3>
   <div class="hint" style="margin-bottom:10px">Il compito riparte così com'è, senza note. Se c'è già una coda attiva parte appena si libera un posto.</div>
   <div class="two"><div><label>Chi lo esegue</label><select id="re"></select></div>
   <div><label>Passi massimi (5–80)</label><input id="rs" type="number" min="5" max="80" step="1"></div></div>
   <div class="row"><button class="btn btn-secondary" value="cancel" formnovalidate>Annulla</button>
   <button class="btn btn-primary" value="ok">Riprova</button></div></form></dialog>
-<dialog id="sdlg" class="wide"><form method="dialog" id="fs">
+<dialog id="sdlg" class="wide" onclick="if(event.target===this)this.close()"><form method="dialog" id="fs">
+  <button type="button" class="dlg-x" onclick="$('sdlg').close()" title="Chiudi"><svg class="mico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18M6 6l12 12"/></svg></button>
   <h3 style="margin-top:0">Impostazioni</h3>
-  <details class="setsec" open><summary>📐 Generale</summary><div class="two"><div><label>Titolo</label><input id="s_title"></div>
+  <details class="setsec" open><summary><svg class="mico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20ZM12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9 7 7M17 17l2.1 2.1M19.1 4.9 17 7M7 17l-2.1 2.1"/></svg> Generale</summary><div class="two"><div><label>Titolo</label><input id="s_title"></div>
   <div><label>Aggiornamento (secondi)</label><input id="s_refresh" type="number" min="1" max="60"></div>
   <div><label>Tema</label><select id="s_theme"><option value="dark">scuro</option><option value="light">chiaro</option></select></div></div></details>
-  <details class="setsec" open><summary>🤖 Modelli, giudice e squadre</summary>
+  <details class="setsec" open><summary><svg class="mico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6h12v12H6ZM9 9h6v6H9ZM9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"/></svg> Modelli, giudice e squadre</summary>
   <div class="two"><div><label>Modello giudice (revisioni)</label><select id="s_judge"></select></div>
   <div><label>Compiti API in parallelo (massimo)</label><select id="s_par"><option value="max">Al massimo: un compito per ogni modello disponibile</option><option value="1">1</option><option value="2">2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option><option value="6">6</option><option value="8">8</option><option value="10">10</option><option value="12">12</option><option value="16">16</option></select></div></div>
   <div class="two"><div><label>Squadra di modelli per compito: frontier / grandi / piccoli</label><div style="display:flex;gap:6px"><input id="s_tf" type="number" min="0" max="6" title="frontier"><input id="s_tl" type="number" min="0" max="6" title="grandi"><input id="s_ts" type="number" min="0" max="6" title="piccoli"></div></div>
@@ -1508,20 +1517,20 @@ section .grip:hover{background:var(--accent)44}
   <h4>Modelli in abbonamento (CLI)</h4>
   <div id="s_cli"></div>
   <div class="hint">Il tetto percentuale si applica al tetto token. Se un limite è attivo ma usage manca dai log, la CLI resta esclusa e il giudice passa al prossimo modello. Una CLI attiva può fare da giudice o eseguire un compito intero (menu "Chi lo esegue").</div></details>
-  <details class="setsec" open><summary>🔌 Router — CLI sui client (SSH)</summary>
+  <details class="setsec" open><summary><svg class="mico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 17l6-5-6-5M12 19h8"/></svg> Router — CLI sui client (SSH)</summary>
   <label>Alias SSH autorizzati (separati da virgola; definiti in ssh_config sul controller, senza user@)</label><input id="s_remote_hosts">
   <div id="router-status" class="hint">Prova un alias: il controller apre SSH e il worker risponde sul client (worker in /opt/agent-dashboard/remote-worker.py o ~/agent-dashboard/remote-worker.py, chiave e known_hosts dai dati).</div>
   <div class="row" id="router-tests"></div></details>
-  <details class="setsec" open><summary>🔋 Quote dei piani (chat, Claude, Codex, Mistral)</summary>
+  <details class="setsec"><summary><svg class="mico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20ZM12 8v8M8.5 10.5 12 8l3.5 2.5"/></svg> Quote dei piani (chat, Claude, Codex, Mistral)</summary>
   <div id="s_quota" class="quota-grid"><span class="hint">Carico le quote… (codexbar sul client via router; Mistral dal dump/quota della CLI vibe)</span></div>
   <div class="hint">Le finestre al 100% mettono in pausa i compiti di quella CLI. Fonte: codexbar via router, vibe-quota.py per Mistral.</div></details>
-  <details class="setsec"><summary>Progetti e cartelle</summary>
+  <details class="setsec" open><summary><svg class="mico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2Z"/></svg> Progetti e cartelle</summary>
   <label>Cartella del progetto (per git)</label><input id="s_wd" placeholder="vuoto = cartella sopra i dati">
   <label>Radici per la scansione dei progetti (un percorso per riga)</label><textarea id="s_roots" style="height:75px"></textarea>
   <label>Progetti fissati (nome mostrato | cartella, uno per riga)</label><textarea id="s_pinned" style="height:90px" placeholder="oneplus2-mainline | /home/utente/oneplus2"></textarea>
   <label>Cartelle aggiuntive consentite agli strumenti di lettura (un percorso per riga)</label><textarea id="s_work_roots" style="height:75px"></textarea>
   <div class="two"><div><label>Profondità massima</label><input id="s_depth" type="number" min="1" max="12"></div><div><label>Esclusioni (separate da virgola)</label><input id="s_excludes"></div></div></details>
-  <details class="setsec"><summary>🧩 Integrazioni e chiavi</summary>
+  <details class="setsec" open><summary><svg class="mico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 2l-2 2m-7.6 7.6a5.5 5.5 0 1 1-7.8 7.8 5.5 5.5 0 0 1 7.8-7.8Zm0 0L19 3m-3.5 3.5L19 3"/></svg> Integrazioni e chiavi</summary>
   <label><input id="s_claude_send" type="checkbox" style="width:auto"> Abilita invio Claude dalla dashboard (modificabile solo da localhost)</label>
   <label><input id="s_judge_cli" type="checkbox" style="width:auto"> Abilita chat master con giudici CLI (modificabile solo da localhost; LAN richiede PIN e conferma)</label>
   <label>URL Forgejo (facoltativo; usato per riconoscere il provider)</label><input id="s_forgejo" placeholder="https://git.example.org">
@@ -1535,6 +1544,7 @@ section .grip:hover{background:var(--accent)44}
 <script>
 let jobs=[],sel=null,det=null,tab="info",filt="tutti",jump=true,conf={},cli={},apim=[],timer=null,anaSort="quality",logData=null,logTask=null,logWrap=true,logAuto=true,activeProject="";
 /* resize side panel (desktop): drag the grip on its left edge */
+(function(){const lg=document.getElementById("listgrip");if(lg){const root=document.documentElement;root.style.setProperty("--listw",localStorage.getItem("listw")||"300px");let dr=false;lg.addEventListener("mousedown",e=>{dr=true;e.preventDefault()});window.addEventListener("mousemove",e=>{if(!dr)return;const w=Math.min(innerWidth*0.5,Math.max(180,e.clientX));root.style.setProperty("--listw",w+"px")});window.addEventListener("mouseup",()=>{if(dr){dr=false;localStorage.setItem("listw",root.style.getPropertyValue("--listw"))}})}})();
 (function(){const sg=document.getElementById("sidegrip");if(!sg)return;
   const root=document.documentElement;
   root.style.setProperty("--sidew",localStorage.getItem("sidew")||"360px");
@@ -1606,7 +1616,8 @@ const MICO={steps:"M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01",token:"M12
  menu:"M3 6h18M3 12h18M3 18h18",
  grid:"M3 3h7v7H3zM14 3h7v7h-7zM14 14h7v7h-7zM3 14h7v7H3z",
  chart:"M3 3v18h18M8 17V9M13 17V5M18 17v-7",
- gear:"M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20ZM12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9 7 7M17 17l2.1 2.1M19.1 4.9 17 7M7 17l-2.1 2.1"};
+ gear:"M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20ZM12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9 7 7M17 17l2.1 2.1M19.1 4.9 17 7M7 17l-2.1 2.1",
+ x:"M18 6 6 18M6 6l12 12"};
 function mico(n){return `<svg class="mico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="${MICO[n]}"/></svg>`}
 const PROV=[[/claude|anthropic/i,"C","var(--warn)","claude"],[/qwen/i,"Q","var(--accent)","qwen"],[/deepseek/i,"D","var(--accent)","deepseek"],[/agnes/i,"A","var(--ok)"],
  [/gpt|openai|codex/i,"O","var(--accent)"],[/mistral|devstral|ministral/i,"M","var(--warn)","mistralai"],[/nemotron|nvidia/i,"N","var(--ok)","nvidia"],
@@ -1689,7 +1700,7 @@ async function saveExec(num){effortSupport();const r=await post("api/task",{num,
 function renderHead(){const s=det.summary;
   $("nav-title").textContent=s.title;
   $("drawer-title").textContent=`Task #${s.num}`;
-  const mini=`${badge(s.state)}${s.verdict?`<span class="badge ${s.kind=="SCARTATO"?"bad":s.kind?"ok":""}">${esc(s.verdict.replace("VERDETTO: ",""))}</span>`:""}${s.wait&&s.wait.until?`<span class="badge warn" title="in attesa del rate limit">⏳ ${esc(s.wait.model)} ~${new Date(s.wait.until*1000).toLocaleTimeString("it",{hour:"2-digit",minute:"2-digit"})}</span>`:""}${s.parked?`<span class="badge bad">parkata dal watchdog</span>`:""}${s.stale?`<span class="badge bad">ferma ${Math.max(1,Math.round((Date.now()/1000-(s.end||0))/60))} min · ${fmt(s.tpm_task||0)} tok/min</span>`:""}`;
+  const mini=`${badge(s.state)}${s.verdict?`<span class="badge ${s.kind=="SCARTATO"?"bad":s.kind?"ok":""}">${esc(s.verdict.replace("VERDETTO: ",""))}</span>`:""}${s.wait&&s.wait.until?`<span class="badge warn" title="in attesa del rate limit">${mico("dur")} ${esc(s.wait.model)} ~${new Date(s.wait.until*1000).toLocaleTimeString("it",{hour:"2-digit",minute:"2-digit"})}</span>`:""}${s.parked?`<span class="badge bad">parkata dal watchdog</span>`:""}${s.stale?`<span class="badge bad">ferma ${Math.max(1,Math.round((Date.now()/1000-(s.end||0))/60))} min · ${fmt(s.tpm_task||0)} tok/min</span>`:""}`;
   $("head").innerHTML=`<h2>${esc(s.title)}</h2><div class="mini-chips">${mini}</div>
   <div class="actions">${s.state!="in corso"?`<button class="btn btn-secondary" id="hr" title="Rilancia il compito, anche con un altro modello o più passi">↻ Riprova</button>`:`<button class="btn btn-secondary" id="fr" title="Termina il processo del compito e lo rimette in coda">⏻ Riavvia</button>`}<button class="btn btn-secondary" id="kx" title="Termina il processo (se vivo) e cancella il compito (va in trash/)">✕ Termina</button></div>`;
   if($("hr"))$("hr").onclick=()=>openRetry(s);
@@ -1826,7 +1837,7 @@ function openSettingsDialog(){$("s_title").value=conf.title||"";$("s_refresh").v
   $("s_key").value="";renderSettingsQuota();renderRouterTests();$("sdlg").showModal()}
 async function renderSettingsQuota(){const box=$("s_quota");const names={codex:"Codex",claude:"Claude",gemini:"Gemini",vibe:"Mistral Vibe"};let d={};for(let i=0;i<3&&!(d&&Object.keys(d).length);i++){try{d=await fetch("/api/quota").then(r=>r.json())}catch(e){d={}}if(!(d&&Object.keys(d).length))await new Promise(r=>setTimeout(r,2500))}
  const rows=Object.entries(d||{}).map(([k,v])=>{const ws=(v.windows||[]).map(w=>`<div class="qwin"><span>${esc(w.label)}</span><div class="qbar"><i style="width:${Math.min(100,+w.pct||0)}%"></i></div><b>${+w.pct||0}%</b><small>${esc(w.resets||"")}</small></div>`).join("");return `<div class="qcard"><b>${names[k]||esc(k)}</b><small>${esc(v.plan||"")}</small>${ws||'<small>quota non ancora disponibile</small>'}</div>`});box.innerHTML=rows.join("")||'<span class="hint">Nessuna quota: serve codexbar sul client (letto via router) o un dump per vibe (~/.config/vibe/quota.json).</span>'}
-function renderRouterTests(){const box=$("router-tests");const hosts=($("s_remote_hosts").value||"").split(",").map(x=>x.trim()).filter(Boolean);box.innerHTML=hosts.map(h=>`<button type="button" class="btn" data-rtest="${esc(h)}">🔌 Test ${esc(h)}</button>`).join("")||'<span class="hint">Nessun alias configurato</span>';box.querySelectorAll("[data-rtest]").forEach(b=>b.onclick=async()=>{b.textContent="⏳ test…";const r=await post("api/router-test",{host:b.dataset.rtest});const st=$("router-status");if(r.ok&&r.d.ok){b.textContent=`✔ ${esc(b.dataset.rtest)} · ${esc(r.d.worker)}`;st.textContent=`${b.dataset.rtest}: worker attivo (${r.d.worker})`}else{b.textContent=`✖ ${esc(b.dataset.rtest)}`;st.textContent=`${b.dataset.rtest}: ${r.d.error||"non raggiungibile"}`}})}
+function renderRouterTests(){const box=$("router-tests");const hosts=($("s_remote_hosts").value||"").split(",").map(x=>x.trim()).filter(Boolean);box.innerHTML=hosts.map(h=>`<button type="button" class="btn" data-rtest="${esc(h)}">${mico("run")} Test ${esc(h)}</button>`).join("")||'<span class="hint">Nessun alias configurato</span>';box.querySelectorAll("[data-rtest]").forEach(b=>b.onclick=async()=>{b.innerHTML=mico("dur")+" test…";const r=await post("api/router-test",{host:b.dataset.rtest});const st=$("router-status");if(r.ok&&r.d.ok){b.innerHTML=mico("task")+` ${esc(b.dataset.rtest)} · ${esc(r.d.worker)}`;st.textContent=`${b.dataset.rtest}: worker attivo (${r.d.worker})`}else{b.innerHTML=mico("x")+` ${esc(b.dataset.rtest)}`;st.textContent=`${b.dataset.rtest}: ${r.d.error||"non raggiungibile"}`}})}
 $("freellm-test").onclick=async()=>{const saved=await post("api/settings",{freellm_endpoint:$("s_freellm").value});if(!saved.ok){toast(saved.d.error);return}const r=await post("api/settings/freellm/test",{});$("freellm-status").textContent=`Fonte: ${r.d.source} · aggiornato: ${r.d.updated?new Date(r.d.updated*1000).toLocaleString("it"):"n/d"} · usage: ${JSON.stringify(r.d.usage)} · benchmark (${r.d.benchmark_source||"n/d"}): ${typeof r.d.benchmark==="string"?r.d.benchmark:JSON.stringify(r.d.benchmark)}`};
 $("fs").onsubmit=async e=>{if(e.submitter&&e.submitter.value!="ok")return;e.preventDefault();
   const c={};document.querySelectorAll("[data-en]").forEach(x=>{c[x.dataset.en]=Object.assign(c[x.dataset.en]||{},{enabled:x.checked})});
@@ -1841,7 +1852,7 @@ $("fr").onsubmit=async e=>{if(e.submitter&&e.submitter.value!="ok")return;e.prev
   if(!r.ok){toast(r.d.error);return}$("rdlg").close();toast("Riprova: "+r.d.result);loadJobs();loadDetail()};
 function openNew(){$("ne").innerHTML=execOptions("auto");$("nproject").innerHTML=`<option value="">Senza progetto</option>${projectCache.map(p=>`<option value="${esc(p.name)}">${esc(p.name)}</option>`).join("")}`;$("dlg").showModal()}
 async function loadJobs(){try{const r=await fetch("api/jobs");const d=await r.json();jobs=d.jobs;
-  $("top").textContent=`${jobs.length} compiti · ${d.running} in corso · ${d.queued} in coda · ${fmt(d.tpm)} token/min · coda ${d.queue?"attiva":"ferma"}`;
+  $("top").innerHTML=`<span class="tstat">${mico("steps")} ${jobs.length}</span><span class="tstat"><span class="dot ${d.running>0?"in-corso":""}" style="display:inline-block"></span> ${d.running}</span><span class="tstat">${mico("last")} ${d.queued}</span><span class="tstat">${mico("token")} ${fmt(d.tpm)}/min</span><span class="tstat"><span class="dot" style="display:inline-block;background:${d.queue?"var(--ok)":"var(--bad)"}"></span></span>`;
   renderList()}catch(e){$("top").textContent="server non raggiungibile"}}
 async function loadDetail(){if(sel==null||document.body.classList.contains("ana"))return;try{const r=await fetch("api/job/"+sel);if(!r.ok)return;det=await r.json();
   $("sendb").disabled=false;const a=document.activeElement;if(!(a&&a.tagName=="SELECT"))renderHead();renderConv();renderSide();if(tab=="out")loadLogs()}catch(e){}}
