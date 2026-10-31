@@ -38,6 +38,7 @@ Configuration (environment):
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import time
@@ -488,10 +489,96 @@ def _reserve(estimate, candidates, lim):
 TEAM = [m.strip() for m in os.environ.get("AGENT_TEAM", "").split(",") if m.strip()]
 
 
-def call(key, model, messages, tools, log=None):
+class ApiCooldownFallback(RuntimeError):
+    """The API pool stayed unavailable long enough to hand the task to a CLI."""
+
+
+# cooldown waits seen by this process (the whole task, not one call): when
+# there are too many, the task is handed to a subscription CLI (settings.json
+# "api_fallback": {enabled, cooldowns, order})
+CD_WAITS = {"n": 0}
+
+API_FALLBACK_DEFAULT = {"enabled": True, "cooldowns": 8,
+                        "order": ["cli:vibe", "cli:codex", "cli:claude"]}
+
+
+def api_fallback_cfg():
+    cfg = dict(API_FALLBACK_DEFAULT)
+    v = _json_load(os.path.join(GEMINI, "settings.json"), {}).get("api_fallback")
+    if isinstance(v, dict):
+        cfg["enabled"] = bool(v.get("enabled", cfg["enabled"]))
+        try:
+            cfg["cooldowns"] = max(1, min(120, int(v.get("cooldowns") or 8)))
+        except (TypeError, ValueError):
+            pass
+        order = [str(x) for x in (v.get("order") or [])
+                 if isinstance(x, str) and x.startswith("cli:")]
+        if order:
+            cfg["order"] = list(dict.fromkeys(order))[:6]
+    return cfg
+
+
+def cli_limited():
+    """cli:<name> executors at their usage limit right now (same rules as
+    queue.sh: cli-limits.json written by cli-run.sh, plan quota at 100%)."""
+    now = time.time()
+    out = {k for k, v in _json_load(os.path.join(GEMINI, "cli-limits.json"), {}).items()
+           if isinstance(v, (int, float)) and v > now}
+    for k, q in _json_load(os.path.join(GEMINI, "cli-quota.json"), {}).items():
+        if isinstance(q, dict) and now - float(q.get("at", 0) or 0) < 1800 and \
+                any(isinstance(w, dict) and w.get("pct", 0) >= 100
+                    for w in q.get("windows", [])):
+            out.add("cli:" + str(k))
+    return out
+
+
+def handoff_to_cli(num, name, model, log):
+    """Too many cooldown waits on this task: assign it to the first free CLI
+    of the configured order (task-models.json, like the dashboard does) and
+    let the queue/watchdog relaunch it there. Plain "cli:<name>" entries run
+    locally when the binary exists, else on the first configured SSH host
+    (the subscription clients live on the client machines). Returns the
+    executor or None."""
+    cfg = api_fallback_cfg()
+    limited = cli_limited()
+    hosts = [str(h) for h in _json_load(os.path.join(GEMINI, "settings.json"), {})
+             .get("remote_hosts") or []]
+    picked = None
+    for entry in cfg["order"]:
+        if entry in limited or any(k.startswith(entry + "@") for k in limited):
+            continue
+        target = entry
+        if "@" not in entry and hosts and not shutil.which(entry[4:]):
+            target = entry + "@" + hosts[0]
+        if target in limited:
+            continue
+        picked = target
+        break
+    if not picked:
+        return None
+    path = os.path.join(GEMINI, "task-models.json")
+    with _locked(path) as f:
+        try:
+            tm = json.loads(f.read() or "{}")
+        except ValueError:
+            tm = {}
+        tm[str(num)] = picked
+        f.seek(0)
+        f.truncate()
+        json.dump(tm, f, indent=1)
+    if log:
+        log.write(json.dumps({"step": "fallback", "t": round(time.time(), 1), "from": model,
+                              "to": picked, "cooldowns": CD_WAITS["n"]}) + "\n")
+        log.flush()
+    print(f"[{name}] fallback API->CLI dopo {CD_WAITS['n']} attese di cooldown: "
+          f"compito assegnato a {picked} (rc=3, la coda lo rilancia lì)", file=sys.stderr, flush=True)
+    return picked
+
+
+def call(key, model, messages, tools, log=None, cooldown_limit=0):
     body = {"model": model, "messages": messages, "tools": tools}
     estimate = len(json.dumps(body)) // 3 + 1500	# prompt + room for the answer
-    errors = 0
+    errors = cooldowns = 0
     while errors < 12:
         lim = limits()
         if model == "auto" and TEAM:
@@ -513,8 +600,16 @@ def call(key, model, messages, tools, log=None):
                 cands = [model]
         mid, wait = _reserve(estimate, cands, lim)
         if not mid:
+            cooldowns += 1
+            CD_WAITS["n"] += 1
             # log the wait so the task is not "stale" (watchdog) while every
             # model is in cooldown: retry in <=60 s and say so
+            if log:
+                log.write(json.dumps({"step": "cd", "t": round(time.time(), 1),
+                                      "model": model, "wait": round(min(wait, 60))}) + "\n")
+                log.flush()
+            if cooldown_limit and cooldowns >= cooldown_limit:
+                raise ApiCooldownFallback(cooldowns)
             print(f"api wait: modelli in cooldown/occupati, riprovo tra {min(wait, 60):.0f}s", file=sys.stderr, flush=True)
             time.sleep(min(wait, 60))
             continue
@@ -812,6 +907,8 @@ def main():
     t0 = time.time()
     steps_by = {}
     nudges = 0
+    af = api_fallback_cfg()
+    af_on = af["enabled"] and not REPO   # repo mode is driven by cli-run.sh
     for step in range(max_steps):
         compact(messages)
         if step == max_steps - 5 and any(not os.path.exists(w) for w in wanted):
@@ -820,7 +917,22 @@ def main():
                 "Restano 5 passi. Scrivi ADESSO il report con write_file usando solo "
                 "quello che hai già trovato; quello che manca scrivilo come "
                 "\"da verificare\". Non fare altre ricerche."})
-        d = call(key, a.model, messages, tools, log=log)
+        while True:
+            try:
+                d = call(key, a.model, messages, tools, log=log,
+                         cooldown_limit=af["cooldowns"] if af_on else 0)
+                break
+            except ApiCooldownFallback:
+                # too many cooldown waits: hand the task to a free CLI; the
+                # queue/watchdog relaunches it with the new executor
+                picked = handoff_to_cli(num, name, a.model, log) if af_on else None
+                if picked:
+                    return 3
+                time.sleep(30)   # every CLI is limited too: keep waiting on the API
+        if af_on and CD_WAITS["n"] >= af["cooldowns"]:
+            picked = handoff_to_cli(num, name, a.model, log)
+            if picked:
+                return 3
         steps_by[d.get("_picked") or d.get("model")] = steps_by.get(d.get("_picked") or d.get("model"), 0) + 1
         msg = d["choices"][0]["message"]
         log.write(json.dumps({"step": step, "t": round(time.time(), 1), "model": d.get("model"),
