@@ -1213,9 +1213,12 @@ aside{background:var(--surface);border-right:1px solid var(--border)}
 .item .t{font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .item .m{font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:flex;align-items:center;gap:6px;margin-top:2px}
 .item .m>*{flex:none;display:inline-flex;align-items:center;vertical-align:middle}
-.prioic{display:inline-flex;align-items:center}
-.prioic .mico{width:12px;height:12px}
+.item .m .mico{width:13px;height:13px}
+.item .m .mi{width:16px;height:16px;font-size:9px}
 .item .m .dot{vertical-align:middle}
+.item .badge,.item .chip{border:none;background:transparent;padding:0 4px}
+.prioic{display:inline-flex;align-items:center}
+.prioic .mico{width:13px;height:13px}
 .item .tw{min-width:0;flex:1}
 main{border-right:1px solid var(--border)}
 .head{padding:10px 18px;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;gap:8px}
@@ -1623,7 +1626,8 @@ function toast(t){const e=$("toast");e.textContent=t;e.style.display="block";cle
 const MICO={steps:"M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01",token:"M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20ZM12 8v8M8.5 10.5 12 8l3.5 2.5",dur:"M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20ZM12 6v6l4 2",last:"M3 3v5h5M3.05 13A9 9 0 1 0 6 5.3L3 8M12 7v5l3 3",proj:"M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2Z",prio:"M17 11l-5-5-5 5M17 18l-5-5-5 5",model:"M6 6h12v12H6ZM9 9h6v6H9ZM9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3",effort:"M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20ZM12 18a6 6 0 1 0 0-12 6 6 0 0 0 0 12ZM12 14a2 2 0 1 0 0-4 2 2 0 0 0 0 4Z",
  tool:"M14.7 6.3a4.5 4.5 0 0 0-6 6L3 18l3 3 5.7-5.7a4.5 4.5 0 0 0 6-6L14 13l-3-3 3.7-3.7Z",
  log:"M5 3h14a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1ZM8 8h8M8 12h8M8 16h5",
- task:"M9 11l3 3L20 6M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11",
+ task:"M20 6 9 17l-5-5",
+ checks:"M1.5 12.5l4 4 8-9M10 16.5l2.5 2.5 9-10",
  read:"M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8l-6-6ZM14 2v6h6M9 13h6M9 17h6",
  search:"M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16ZM21 21l-4.3-4.3",
  write:"M17 3a2.8 2.8 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3Z",
@@ -1704,7 +1708,7 @@ function renderList(){
   __L.innerHTML=l.map(j=>{const top=Object.entries(j.models).sort((a,b)=>b[1]-a[1])[0];
     const title=j.title.replace(/^Compito\s*\d+\s*[—-]\s*/,"").replace(/^\d+\s*[-–]\s*/,"");
     const pr=j.prio==2?`<span class="prioic" style="color:var(--bad)" title="priorità alta">${mico("up")}</span>`:j.prio==0?`<span class="prioic" style="color:var(--accent)" title="priorità bassa">${mico("down")}</span>`:`<span class="prioic" style="color:var(--text)" title="priorità normale">${mico("arrow")}</span>`;
-    const stIc=j.state=="in corso"?``:j.state=="fatto"?(j.kind=="OK"?`<span class="prioic" style="color:var(--ok)" title="fatto e rivisto">${mico("task")}${mico("task")}</span>`:`<span class="prioic" style="color:var(--ok)" title="fatto">${mico("task")}</span>`):j.kind=="SCARTATO"?`<span class="prioic" style="color:var(--bad)" title="scartato">${mico("x")}</span>`:`<span class="prioic" style="color:var(--muted)" title="${esc(j.state)}">${mico("dur")}</span>`;
+    const stIc=j.state=="in corso"?``:j.state=="fatto"?(j.kind=="OK"?`<span class="prioic" style="color:var(--ok)" title="fatto e rivisto">${mico("checks")}</span>`:`<span class="prioic" style="color:var(--ok)" title="fatto">${mico("task")}</span>`):j.kind=="SCARTATO"?`<span class="prioic" style="color:var(--bad)" title="scartato">${mico("x")}</span>`:`<span class="prioic" style="color:var(--muted)" title="${esc(j.state)}">${mico("dur")}</span>`;
     const reviewDot=j.reviewing||j.kind?`<div title="${j.reviewing?"Revisione in corso":j.kind=="SCARTATO"?"Revisione respinta":"Revisione superata"}" class="dot review ${j.reviewing?"pending":j.kind=="SCARTATO"?"rejected":""}"></div>`:"";
     const repeat=j.repeated?`<span class="badge warn" title="Compito rilanciato">↻</span>`:"";
     const modelIcon=j.state=="in corso"&&j.last_model?mi(j.last_model,1,"run"):(top?mi(top[0],1):"");
