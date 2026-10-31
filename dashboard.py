@@ -559,7 +559,7 @@ def cli_busy_local():
     return out
 
 
-def _remote_status(host, timeout=25):
+def _remote_status(host, timeout=45):
     """op=status of the remote worker on an SSH client: which CLIs are
     installed there, how many of their processes are running (sessions),
     account/plan from codexbar (no e-mail is read), plan quotas."""
