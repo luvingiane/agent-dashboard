@@ -136,7 +136,7 @@ while :; do
 			# parked by the watchdog (task 228): skip while the park is fresh
 			pf="$G/logs/$name.parked"
 			if [ -f "$pf" ]; then
-				pts=$(cat "$pf" 2>/dev/null); now=$(date +%s)
+				pts=$(cat "$pf" 2>/dev/null); pts=${pts%%.*}; now=$(date +%s)	# strip the fractional part (watchdog writes a float)
 				case "$pts" in ''|*[!0-9]*) pts=0 ;; esac
 				[ $((now - pts)) -lt "${WATCHDOG_PARK_TTL:-7200}" ] && continue
 			fi
