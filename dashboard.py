@@ -893,7 +893,16 @@ def retry(num, exe=None, steps=None):
         with open(STATO, "w") as f:
             f.write("\n".join(keep) + "\n")
         # a new mtime lets a running queue start it again in the same run
-        os.utime(path)
+        try:
+            os.utime(path)
+        except OSError:
+            # foreign-owned/read-only task file: ask the queue to retry anyway
+            # through the watchdog restart file
+            try:
+                with open(os.path.join(LOGS, ".watchdog-restart"), "a") as f:
+                    f.write(name + "\n")
+            except OSError:
+                pass
         parkf = os.path.join(LOGS, name + ".parked")
         if os.path.exists(parkf):
             os.remove(parkf)	# "Riprova" lifts a watchdog park (task 228)
@@ -2347,6 +2356,10 @@ class H(BaseHTTPRequestHandler):
                 return self.js(200, {"settings": save_settings(body)})
         except (KeyError, ValueError, TypeError) as e:
             return self.js(400, {"error": f"richiesta non valida: {e}"})
+        except OSError as e:
+            # e.g. a task file not writable by the dashboard user: answer with a
+            # clear JSON error instead of dropping the connection
+            return self.js(500, {"error": f"errore del server: {e}"})
         self.js(404, {"error": "not found"})
 
 
