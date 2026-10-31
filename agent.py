@@ -528,6 +528,12 @@ def call(key, model, messages, tools, log=None):
                 # SSE stream: write the partial answer to the log as it arrives,
                 # so the dashboard shows it live ("scrive…")
                 content, usage, chunk_model = "", {}, None
+                # OpenAI-compatible servers stream a function call in several
+                # deltas.  Keep the fragments by their `index`: otherwise a
+                # real write_file call is returned as an empty text reply and
+                # the runner keeps sending futile nudges (and may eventually
+                # create its own draft report).
+                stream_calls = {}
                 lastw = 0.0
                 for line in r.iter_lines(decode_unicode=True):
                     if not line or not line.startswith("data:"):
@@ -540,18 +546,35 @@ def call(key, model, messages, tools, log=None):
                     except ValueError:
                         continue
                     chunk_model = chunk.get("model") or chunk_model
-                    delta = ((chunk.get("choices") or [{}])[0].get("delta") or {}).get("content")
-                    if delta:
-                        content += delta
+                    delta = ((chunk.get("choices") or [{}])[0].get("delta") or {})
+                    part = delta.get("content")
+                    if part:
+                        content += part
                         now = time.time()
                         if now - lastw > 0.5:
                             lastw = now
                             log.write(json.dumps({"step": "s", "t": round(now, 1),
                                                   "model": chunk_model or mid, "stream": content}) + "\n")
                             log.flush()
+                    for tc in delta.get("tool_calls") or []:
+                        i = tc.get("index", 0)
+                        old = stream_calls.setdefault(i, {"id": "", "type": "function",
+                                                         "function": {"name": "", "arguments": ""}})
+                        if tc.get("id"):
+                            old["id"] = tc["id"]
+                        if tc.get("type"):
+                            old["type"] = tc["type"]
+                        fun = tc.get("function") or {}
+                        if fun.get("name"):
+                            old["function"]["name"] += fun["name"]
+                        if fun.get("arguments"):
+                            old["function"]["arguments"] += fun["arguments"]
                     if chunk.get("usage"):
                         usage = chunk["usage"]
-                out = {"choices": [{"message": {"role": "assistant", "content": content}}],
+                message = {"role": "assistant", "content": content}
+                if stream_calls:
+                    message["tool_calls"] = [stream_calls[i] for i in sorted(stream_calls)]
+                out = {"choices": [{"message": message}],
                        "usage": usage, "model": chunk_model or mid, "_picked": mid}
                 used = int((usage or {}).get("total_tokens") or estimate)
                 if used > estimate:
