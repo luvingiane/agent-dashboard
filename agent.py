@@ -610,7 +610,7 @@ def call(key, model, messages, tools, log=None, cooldown_limit=0):
                 log.flush()
             if cooldown_limit and cooldowns >= cooldown_limit:
                 raise ApiCooldownFallback(cooldowns)
-            print(f"api wait: modelli in cooldown/occupati, riprovo tra {min(wait, 60):.0f}s", file=sys.stderr, flush=True)
+            print(f"[{time.strftime('%H:%M:%S')}] api wait: modelli in cooldown/occupati, riprovo tra {min(wait, 60):.0f}s", file=sys.stderr, flush=True)
             time.sleep(min(wait, 60))
             continue
         body["model"] = mid
