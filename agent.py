@@ -835,10 +835,21 @@ def main():
                             f.write("\n\n## Verifica automatica: dati NON trovati negli output degli strumenti\n"
                                     + "\n".join("- " + p for p in probs) + "\n")
         if not calls:
+            missing = [w for w in wanted if not os.path.exists(w)]
+            if missing and nudges < 8:
+                # the model stopped without writing the report: do NOT end the
+                # task, force a write_file call and go on
+                nudges += 1
+                why = ("Il compito NON è finito: manca " + ", ".join(missing) +
+                       ". Chiama ADESSO lo strumento write_file con path esatto e content completo del report. "
+                       "Senza quel file il compito non viene considerato fatto e riparte.")
+                messages.append({"role": "user", "content": why})
+                log.write(json.dumps({"step": step, "t": round(time.time(), 1), "nudge": why}) + "\n")
+                log.flush()
+                continue
             print(f"[{name}] fine dopo {step + 1} passi ({d.get('model')}):\n{msg.get('content')}")
             if REPO:	# FATTO, commit and review: cli-run.sh, after its checks
                 return 0
-            missing = [w for w in wanted if not os.path.exists(w)]
             if missing:
                 # no report, no FATTO: the task stays pending and the queue
                 # (watchdog) runs it again — a task is done only with its report
