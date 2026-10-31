@@ -541,19 +541,35 @@ def handoff_to_cli(num, name, model, log):
     executor or None."""
     cfg = api_fallback_cfg()
     limited = cli_limited()
-    hosts = [str(h) for h in _json_load(os.path.join(GEMINI, "settings.json"), {})
-             .get("remote_hosts") or []]
-    # a subscription CLI only runs tasks with a workdir (cli-run.sh refuses
-    # otherwise): without one the task must stay on the API models
-    if not _json_load(os.path.join(GEMINI, "task-workdirs.json"), {}).get(str(num)):
-        if log and not CD_WAITS.get("no_wd"):
-            CD_WAITS["no_wd"] = True
-            log.write(json.dumps({"step": "fallback", "t": round(time.time(), 1), "from": model,
-                                  "to": None, "cooldowns": CD_WAITS["n"],
-                                  "note": "task senza workdir: le CLI non la possono eseguire, resto su API"}) + "\n")
-            log.flush()
-        print(f"[{name}] fallback non possibile: la task non ha una workdir, resto su API", file=sys.stderr, flush=True)
-        return None
+    st = _json_load(os.path.join(GEMINI, "settings.json"), {})
+    hosts = [str(h) for h in st.get("remote_hosts") or []]
+    # a subscription CLI only runs repo tasks (cli-run.sh needs a workdir):
+    # without one, give the task the default workdir (settings
+    # cli_fallback_workdir or AGENT_WORKDIR) so the CLI can actually take it
+    wd_path = os.path.join(GEMINI, "task-workdirs.json")
+    assigned_wd = None
+    if not _json_load(wd_path, {}).get(str(num)):
+        cand = str(st.get("cli_fallback_workdir") or os.environ.get("AGENT_WORKDIR") or "").strip()
+        if cand and os.path.isdir(cand):
+            with _locked(wd_path) as f:
+                try:
+                    wdm = json.loads(f.read() or "{}")
+                except ValueError:
+                    wdm = {}
+                wdm[str(num)] = cand
+                f.seek(0)
+                f.truncate()
+                json.dump(wdm, f, indent=1)
+            assigned_wd = cand
+        else:
+            if log and not CD_WAITS.get("no_wd"):
+                CD_WAITS["no_wd"] = True
+                log.write(json.dumps({"step": "fallback", "t": round(time.time(), 1), "from": model,
+                                      "to": None, "cooldowns": CD_WAITS["n"],
+                                      "note": "task senza workdir e nessuna workdir di default configurata: resto su API"}) + "\n")
+                log.flush()
+            print(f"[{name}] fallback non possibile: la task non ha una workdir e non c'è una di default, resto su API", file=sys.stderr, flush=True)
+            return None
     picked = None
     for entry in cfg["order"]:
         if entry in limited or any(k.startswith(entry + "@") for k in limited):
@@ -578,8 +594,11 @@ def handoff_to_cli(num, name, model, log):
         f.truncate()
         json.dump(tm, f, indent=1)
     if log:
-        log.write(json.dumps({"step": "fallback", "t": round(time.time(), 1), "from": model,
-                              "to": picked, "cooldowns": CD_WAITS["n"]}) + "\n")
+        ev = {"step": "fallback", "t": round(time.time(), 1), "from": model,
+              "to": picked, "cooldowns": CD_WAITS["n"]}
+        if assigned_wd:
+            ev["workdir"] = assigned_wd
+        log.write(json.dumps(ev) + "\n")
         log.flush()
     print(f"[{name}] fallback API->CLI dopo {CD_WAITS['n']} attese di cooldown: "
           f"compito assegnato a {picked} (rc=3, la coda lo rilancia lì)", file=sys.stderr, flush=True)
