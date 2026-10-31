@@ -91,6 +91,7 @@ CLIS = {	# subscription CLIs (agent.py knows how to call them)
     "vibe": {"cmd": "vibe", "label": "Mistral Vibe"},
 }
 DEFAULTS = {"title": "Agent Dashboard", "refresh_s": 3, "theme": "dark", "judge": "", "parallel": 3, "codex_in_team": False, "fallback": ["cli:codex", "cli:claude"],
+            "api_fallback": {"enabled": True, "cooldowns": 8, "order": ["cli:vibe", "cli:codex", "cli:claude"]},
             "workdir": "", "judge_cli_enabled": False, "cli": {k: {"enabled": False, "cmd": v["cmd"]} for k, v in CLIS.items()}}
 PINNED_PROJECTS = [
     {"name": "oneplus2-mainline", "path": os.environ.get("AGENT_ROOT_ONEPLUS2", "/home/utente/oneplus2")},
@@ -509,6 +510,126 @@ def plan_quota():
     return QUOTA["data"]
 
 
+CLI_LIVE_CACHE = {"at": 0, "busy": False, "data": {}}
+
+
+def cli_usage_from_logs():
+    """Per CLI: total tokens and tokens in the last minute, from logs/*.jsonl.
+    Events without a timestamp count as recent when their file changed in the
+    last minute (cli-chat.py stamps only the first/last event of a CLI run)."""
+    usage = {n: 0 for n in CLIS}; tpm = {n: 0 for n in CLIS}; has = {n: False for n in CLIS}
+    now = time.time()
+    for fp in glob.glob(os.path.join(LOGS, "*.jsonl")):
+        try:
+            mt = os.path.getmtime(fp)
+        except OSError:
+            continue
+        recent_file = now - mt < 60
+        for line in read(fp).splitlines():
+            try:
+                e = json.loads(line)
+                model = str(e.get("model", e.get("executor", ""))).lower()
+                n = next((x for x in CLIS if x in model), None)
+                if n and isinstance(e.get("usage"), dict) and e["usage"].get("total_tokens") is not None:
+                    t = int(e["usage"].get("total_tokens") or 0)
+                    usage[n] += t
+                    has[n] = True
+                    et = e.get("t")
+                    if (isinstance(et, (int, float)) and now - et < 60) or (et is None and recent_file):
+                        tpm[n] += t
+            except (ValueError, TypeError):
+                pass
+    return usage, tpm, has
+
+
+def cli_busy_local():
+    """{cli name: [task names]} currently running through cli-run.sh here."""
+    out = {n: [] for n in CLIS}
+    for c in glob.glob("/proc/[0-9]*/cmdline"):
+        try:
+            args = open(c, "rb").read().split(b"\0")
+        except OSError:
+            continue
+        for i, a in enumerate(args):
+            if a.endswith(b"cli-run.sh") and i + 2 < len(args):
+                tok = args[i + 2].decode(errors="replace").split("@")[0]
+                if tok in out:
+                    task = args[i + 1].decode(errors="replace")
+                    out[tok].append(os.path.basename(task)[:-3] if task.endswith(".md") else task)
+    return out
+
+
+def _remote_status(host, timeout=25):
+    """op=status of the remote worker on an SSH client: which CLIs are
+    installed there, how many of their processes are running (sessions),
+    account/plan from codexbar (no e-mail is read), plan quotas."""
+    try:
+        r = subprocess.run(
+            ["ssh", "-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=8",
+             "-o", "StrictHostKeyChecking=yes", "-i", os.path.join(G, "ssh_key"),
+             "-o", "UserKnownHostsFile=" + os.path.join(G, "known_hosts"), "--", host,
+             'sh -c "python3 /opt/agent-dashboard/remote-worker.py 2>/dev/null || exec python3 $HOME/agent-dashboard/remote-worker.py"'],
+            input=json.dumps({"op": "status"}), capture_output=True, text=True, timeout=timeout)
+        d = json.loads(r.stdout[:200000] or "{}")
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return {}
+
+
+def _build_cli_clients():
+    s = settings()
+    usage, tpm, has = cli_usage_from_logs()
+    busy = cli_busy_local()
+    lim = read_json(os.path.join(G, "cli-limits.json"), {})
+    now = time.time()
+    q = plan_quota()
+    hosts = [h for h in (s.get("remote_hosts") or []) if re.fullmatch(r"[A-Za-z0-9_.-]{1,80}", str(h))]
+    remote = {h: _remote_status(h) for h in hosts}
+    local = cli_status()
+    out = {}
+    for name, meta in CLIS.items():
+        locs = [{"where": "locale", "path": local.get(name, {}).get("path", ""),
+                 "version": local.get(name, {}).get("version", ""),
+                 "enabled": bool(s["cli"][name]["enabled"])}]
+        vibe_file = False
+        for h in hosts:
+            rd = remote.get(h) or {}
+            c = (rd.get("clis") or {}).get(name) or {}
+            vibe_file = vibe_file or bool(rd.get("vibe_quota_file"))
+            locs.append({"where": "ssh", "host": h, "remote_host": rd.get("host", ""),
+                         "user": rd.get("user", ""), "reachable": bool(rd.get("host")),
+                         "path": c.get("path", ""), "version": c.get("version", ""),
+                         "sessions": c.get("sessions", 0)})
+        qd = q.get(name)
+        until = float(lim.get("cli:" + name, 0) or 0)
+        out[name] = {"label": meta["label"], "cmd": s["cli"][name]["cmd"] or meta["cmd"],
+                     "locations": locs, "account": (qd or {}).get("plan", ""), "quota": qd,
+                     "tokens": usage[name], "tok_min": tpm[name], "has_usage": has[name],
+                     "limited_until": until if until > now else 0,
+                     "running": busy.get(name, []), "vibe_quota_file": vibe_file}
+    return {"at": now, "hosts": hosts, "clients": out}
+
+
+def _refresh_cli_clients():
+    try:
+        CLI_LIVE_CACHE["data"] = _build_cli_clients()
+    finally:
+        CLI_LIVE_CACHE["at"] = time.time()
+        CLI_LIVE_CACHE["busy"] = False
+
+
+def cli_clients():
+    """Live view of the subscription CLI clients: local and per SSH host."""
+    if CLI_LIVE_CACHE["data"] and time.time() - CLI_LIVE_CACHE["at"] < 60:
+        return CLI_LIVE_CACHE["data"]
+    if not CLI_LIVE_CACHE["data"]:
+        _refresh_cli_clients()      # first call: fill the cache now
+    elif not CLI_LIVE_CACHE["busy"]:
+        CLI_LIVE_CACHE["busy"] = True
+        threading.Thread(target=_refresh_cli_clients, daemon=True).start()
+    return CLI_LIVE_CACHE["data"] or {"at": 0, "hosts": [], "clients": {}}
+
+
 def model_inventory():
     s=settings(); usage={n:0 for n in CLIS}; has_usage={n:False for n in CLIS}; caps=s.get("cli_limits",{})
     for fp in glob.glob(os.path.join(LOGS,"*.jsonl")):
@@ -834,6 +955,18 @@ def save_settings(body):
     if "fallback" in body:	# subscription CLIs to try, in order, when one hits its usage limit
         fb = body["fallback"] if isinstance(body["fallback"], list) else str(body["fallback"]).split(",")
         s["fallback"] = [x for x in (re.sub(r"[^\w:.-]", "", str(v).strip()) for v in fb) if x.startswith("cli:")][:6]
+    if "api_fallback" in body and isinstance(body["api_fallback"], dict):
+        # API -> CLI handoff when a task collects too many cooldown waits
+        # (agent.py reads the same key from settings.json)
+        v = body["api_fallback"]
+        order = [x for x in (re.sub(r"[^\w:.-]", "", str(o).strip()) for o in (v.get("order") or []))
+                 if x.startswith("cli:") and x[4:] in CLIS]
+        try:
+            cd = max(1, min(120, int(v.get("cooldowns") or 8)))
+        except (TypeError, ValueError):
+            cd = 8
+        s["api_fallback"] = {"enabled": bool(v.get("enabled")), "cooldowns": cd,
+                             "order": list(dict.fromkeys(order))[:6] or ["cli:vibe", "cli:codex", "cli:claude"]}
     if "refresh_s" in body:
         s["refresh_s"] = max(1, min(60, int(body["refresh_s"] or 3)))
     for c, cv in (body.get("cli") or {}).items():
@@ -1535,7 +1668,13 @@ section .grip:hover,main .grip:hover{background:var(--accent)44}
   <div class="hint">Usage da /v1/usage; benchmark e dati non pubblicati mostrati come n/d. I limiti locali vengono configurati per il modello quando l'esecutore li supporta.</div>
   <h4>Modelli in abbonamento (CLI)</h4>
   <div id="s_cli"></div>
+  <div id="s_cli_live"></div>
   <div class="hint">Il tetto percentuale si applica al tetto token. Se un limite è attivo ma usage manca dai log, la CLI resta esclusa e il giudice passa al prossimo modello. Una CLI attiva può fare da giudice o eseguire un compito intero (menu "Chi lo esegue").</div></details>
+  <details class="setsec" open><summary><svg class="mico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 3 4 7l4 4M4 7h16M16 21l4-4-4-4M20 17H4"/></svg> Fallback API → CLI</summary>
+  <label><input type="checkbox" id="s_af_en" style="width:auto"> Se una task colleziona troppi log di cooldown sui modelli API, passala a una CLI (la coda la rilancia sull'esecutore scelto)</label>
+  <div class="two"><div><label>Attese in cooldown prima del passaggio (per task)</label><input id="s_af_cd" type="number" min="1" max="120"></div></div>
+  <label>Ordine di ripiego (trascina per riordinare; vince il primo client libero)</label><div id="api-fb-order" class="project-grid"></div>
+  <div class="hint">Il runner conta i log "api wait: modelli in cooldown…" di una task: al numero impostato scrive l'esecutore in task-models.json e la coda/watchdog rilancia il compito sulla prima CLI libera di questa lista. Predefinito: Vibe → Codex → Claude. Le CLI al limite d'uso (cli-limits.json o quota piano al 100%) vengono saltate.</div></details>
   <details class="setsec" open><summary><svg class="mico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 17l6-5-6-5M12 19h8"/></svg> Router — CLI sui client (SSH)</summary>
   <label>Alias SSH autorizzati (separati da virgola; definiti in ssh_config sul controller, senza user@)</label><input id="s_remote_hosts">
   <div id="router-status" class="hint">Prova un alias: il controller apre SSH e il worker risponde sul client (worker in /opt/agent-dashboard/remote-worker.py o ~/agent-dashboard/remote-worker.py, chiave e known_hosts dai dati).</div>
@@ -1861,16 +2000,27 @@ function openSettingsDialog(){$("s_title").value=conf.title||"";$("s_refresh").v
   $("s_judge").innerHTML=opts.map(([v,t])=>`<option value="${esc(v)}" ${v==(conf.judge||"")?"selected":""}>${esc(t)}</option>`).join("");
   $("s_cli").innerHTML=Object.entries(cli).map(([k,v])=>`<div class="clirow">${mi(k)}<div class="ci">${esc(v.label)}<small>${v.path?esc(v.path)+(v.version?" · "+esc(v.version):""):"non trovata nel PATH"}</small></div>
     <input type="text" data-cmd="${k}" value="${esc(v.cmd)}" title="comando"><label>token <input type="number" data-cap-token="${k}" value="${(conf.cli_limits||{})[k]?.tokens||0}" min="0"></label><label>% del tetto token <input type="number" data-cap-percent="${k}" value="${(conf.cli_limits||{})[k]?.percent||0}" min="0" max="100"></label><label><input type="checkbox" data-en="${k}" ${v.enabled?"checked":""}>attiva</label></div>`).join("");
-  $("s_key").value="";renderSettingsQuota();renderRouterTests();$("sdlg").showModal()}
+  $("s_key").value="";const af=conf.api_fallback||{};$("s_af_en").checked=af.enabled??true;$("s_af_cd").value=af.cooldowns??8;renderApiFallback();renderSettingsQuota();renderRouterTests();renderCliLive();$("sdlg").showModal()}
 async function renderSettingsQuota(){const box=$("s_quota");const names={codex:"Codex",claude:"Claude",gemini:"Gemini",vibe:"Mistral Vibe"};let d={};for(let i=0;i<3&&!(d&&Object.keys(d).length);i++){try{d=await fetch("/api/quota").then(r=>r.json())}catch(e){d={}}if(!(d&&Object.keys(d).length))await new Promise(r=>setTimeout(r,2500))}
  const rows=Object.entries(d||{}).map(([k,v])=>{const ws=(v.windows||[]).map(w=>`<div class="qwin"><span>${esc(w.label)}</span><div class="qbar"><i style="width:${Math.min(100,+w.pct||0)}%"></i></div><b>${+w.pct||0}%</b><small>${esc(w.resets||"")}</small></div>`).join("");return `<div class="qcard"><b>${names[k]||esc(k)}</b><small>${esc(v.plan||"")}</small>${ws||'<small>quota non ancora disponibile</small>'}</div>`});box.innerHTML=rows.join("")||'<span class="hint">Nessuna quota: serve codexbar sul client (letto via router) o un dump per vibe (~/.config/vibe/quota.json).</span>'}
 function renderRouterTests(){const box=$("router-tests");const hosts=($("s_remote_hosts").value||"").split(",").map(x=>x.trim()).filter(Boolean);box.innerHTML=hosts.map(h=>`<button type="button" class="btn" data-rtest="${esc(h)}">${mico("run")} Test ${esc(h)}</button>`).join("")||'<span class="hint">Nessun alias configurato</span>';box.querySelectorAll("[data-rtest]").forEach(b=>b.onclick=async()=>{b.innerHTML=mico("dur")+" test…";const r=await post("api/router-test",{host:b.dataset.rtest});const st=$("router-status");if(r.ok&&r.d.ok){b.innerHTML=mico("task")+` ${esc(b.dataset.rtest)} · ${esc(r.d.worker)}`;st.textContent=`${b.dataset.rtest}: worker attivo (${r.d.worker})`}else{b.innerHTML=mico("x")+` ${esc(b.dataset.rtest)}`;st.textContent=`${b.dataset.rtest}: ${r.d.error||"non raggiungibile"}`}})}
+function renderApiFallback(){const box=$("api-fb-order");if(!box)return;const all=Object.keys(cli).map(k=>"cli:"+k);const base=((conf.api_fallback||{}).order)||["cli:vibe","cli:codex","cli:claude"];const order=[...base,...all.filter(x=>!base.includes(x))];box.innerHTML=order.map(m=>`<div draggable="true" data-afb="${esc(m)}" class="project-card">↕ ${mi(m,1)} ${esc(m.slice(4))} <small>${esc(order.indexOf(m)+1)}</small></div>`).join("");let drag=null;box.querySelectorAll("[data-afb]").forEach(el=>{el.ondragstart=()=>{drag=el;el.style.opacity=".45"};el.ondragend=()=>{el.style.opacity="1"};el.ondragover=e=>e.preventDefault();el.ondrop=e=>{e.preventDefault();if(drag&&drag!==el)box.insertBefore(drag,el)}})}
+async function renderCliLive(){const box=$("s_cli_live");if(!box)return;box.innerHTML='<span class="hint">Carico lo stato dei client CLI…</span>';let d=null;for(let i=0;i<3&&!(d&&d.clients);i++){try{d=await fetch("/api/cli-clients").then(r=>r.json())}catch(e){await new Promise(r=>setTimeout(r,2500))}}
+ if(!d||!d.clients){box.innerHTML='<span class="hint">Stato dei client non ancora disponibile: riapri le impostazioni tra qualche secondo.</span>';return}
+ box.innerHTML=Object.entries(d.clients).map(([k,c])=>{const locs=(c.locations||[]).map(l=>{if(l.where==="ssh"){return `<span class="badge ${l.reachable?'ok':'bad'}" title="via SSH">SSH ${esc(l.host)}${l.remote_host?" · "+esc(l.remote_host):""}${l.user?" · "+esc(l.user):""}</span> ${l.path?esc(l.version||"installata"):"non installata sul client"}${l.reachable?` · sessioni attive: ${l.sessions}`:" · non raggiungibile"}`}
+   return `<span class="badge ${l.path?'ok':'warn'}" title="nel container">locale</span> ${l.path?esc(l.version||l.path):"non trovata nel PATH del container"}`}).join("<br>");
+  const q=c.quota;const qtxt=q&&q.windows&&q.windows.length?q.windows.map(w=>`${esc(w.label)} ${w.pct}%`).join(" · "):"quota n/d";
+  const lim=c.limited_until?` · <span class="badge bad">al limite fino a ${new Date(c.limited_until*1000).toLocaleTimeString("it",{hour:"2-digit",minute:"2-digit"})}</span>`:"";
+  const run=c.running&&c.running.length?` · <span class="badge warn">compiti in corso: ${c.running.map(esc).join(", ")}</span>`:"";
+  const vib=k==="vibe"?` · fonte quota vibe: ${c.vibe_quota_file?"file ~/.config/vibe/quota.json presente":"assente"}`:"";
+  return `<div class="clirow">${mi(k)}<div class="ci"><b>${esc(c.label)}</b><small>${locs}<br>account/piano: ${esc(c.account||"n/d")} · quota: ${qtxt}${lim}${run}${vib}<br>token dalla coda: ${c.has_usage?fmt(c.tokens)+" totali · "+fmt(c.tok_min)+"/min":"n/d"}</small></div></div>`}).join("")||'<span class="hint">Nessun client CLI configurato</span>';
+ if(!(d.hosts&&d.hosts.length))box.innerHTML+='<div class="hint">Nessun host SSH configurato in "Router — CLI sui client": i client vengono cercati solo in locale. Aggiungi un alias SSH per vedere i client sulla macchina remota.</div>';}
 $("freellm-test").onclick=async()=>{const saved=await post("api/settings",{freellm_endpoint:$("s_freellm").value});if(!saved.ok){toast(saved.d.error);return}const r=await post("api/settings/freellm/test",{});$("freellm-status").textContent=`Fonte: ${r.d.source} · aggiornato: ${r.d.updated?new Date(r.d.updated*1000).toLocaleString("it"):"n/d"} · usage: ${JSON.stringify(r.d.usage)} · benchmark (${r.d.benchmark_source||"n/d"}): ${typeof r.d.benchmark==="string"?r.d.benchmark:JSON.stringify(r.d.benchmark)}`};
 $("fs").onsubmit=async e=>{if(e.submitter&&e.submitter.value!="ok")return;e.preventDefault();
   const c={};document.querySelectorAll("[data-en]").forEach(x=>{c[x.dataset.en]=Object.assign(c[x.dataset.en]||{},{enabled:x.checked})});
   document.querySelectorAll("[data-cmd]").forEach(x=>{c[x.dataset.cmd]=Object.assign(c[x.dataset.cmd]||{},{cmd:x.value})});
   const cli_limits={};document.querySelectorAll("[data-cap-token]").forEach(x=>cli_limits[x.dataset.capToken]=Object.assign(cli_limits[x.dataset.capToken]||{},{tokens:+x.value}));document.querySelectorAll("[data-cap-percent]").forEach(x=>cli_limits[x.dataset.capPercent]=Object.assign(cli_limits[x.dataset.capPercent]||{},{percent:+x.value}));
-  const r=await post("api/settings",{cli_limits,title:$("s_title").value,refresh_s:+$("s_refresh").value,theme:$("s_theme").value,judge:$("s_judge").value,parallel:$("s_par").value==="max"?"max":+$("s_par").value,team:{frontier:+$("s_tf").value,large:+$("s_tl").value,small:+$("s_ts").value},model_tiers:Object.fromEntries($("s_tiers").value.split("\n").map(l=>l.split("=").map(x=>x.trim())).filter(x=>x[0]&&x[1])),fallback:$("s_fb").value.split(",").map(x=>x.trim()).filter(Boolean),workdir:$("s_wd").value,freellm_endpoint:$("s_freellm").value,forgejo_url:$("s_forgejo").value,remote_hosts:$("s_remote_hosts").value.split(",").map(x=>x.trim()).filter(Boolean),model_priority:[...$("model-priority").querySelectorAll("[data-model]")].map(x=>x.dataset.model),project_roots:$("s_roots").value.split(/\n/).map(x=>x.trim()).filter(Boolean),pinned_projects:$("s_pinned").value.split(/\n/).map(x=>{const [name,...path]=x.split("|");return {name:name.trim(),path:path.join("|").trim()}}).filter(x=>x.name&&x.path),work_roots:$("s_work_roots").value.split(/\n/).map(x=>x.trim()).filter(Boolean),project_depth:+$("s_depth").value,project_excludes:$("s_excludes").value.split(",").map(x=>x.trim()).filter(Boolean),claude_send_enabled:$("s_claude_send").checked,judge_cli_enabled:$("s_judge_cli").checked,cli:c,api_key:$("s_key").value});
+  const r=await post("api/settings",{cli_limits,title:$("s_title").value,refresh_s:+$("s_refresh").value,theme:$("s_theme").value,judge:$("s_judge").value,parallel:$("s_par").value==="max"?"max":+$("s_par").value,team:{frontier:+$("s_tf").value,large:+$("s_tl").value,small:+$("s_ts").value},model_tiers:Object.fromEntries($("s_tiers").value.split("\n").map(l=>l.split("=").map(x=>x.trim())).filter(x=>x[0]&&x[1])),fallback:$("s_fb").value.split(",").map(x=>x.trim()).filter(Boolean),workdir:$("s_wd").value,freellm_endpoint:$("s_freellm").value,forgejo_url:$("s_forgejo").value,remote_hosts:$("s_remote_hosts").value.split(",").map(x=>x.trim()).filter(Boolean),model_priority:[...$("model-priority").querySelectorAll("[data-model]")].map(x=>x.dataset.model),project_roots:$("s_roots").value.split(/\n/).map(x=>x.trim()).filter(Boolean),pinned_projects:$("s_pinned").value.split(/\n/).map(x=>{const [name,...path]=x.split("|");return {name:name.trim(),path:path.join("|").trim()}}).filter(x=>x.name&&x.path),work_roots:$("s_work_roots").value.split(/\n/).map(x=>x.trim()).filter(Boolean),project_depth:+$("s_depth").value,project_excludes:$("s_excludes").value.split(",").map(x=>x.trim()).filter(Boolean),claude_send_enabled:$("s_claude_send").checked,judge_cli_enabled:$("s_judge_cli").checked,api_fallback:{enabled:$("s_af_en").checked,cooldowns:+$("s_af_cd").value,order:[...$("api-fb-order").querySelectorAll("[data-afb]")].map(x=>x.dataset.afb)},cli:c,api_key:$("s_key").value});
   if(!r.ok){toast(r.d.error);return}$("sdlg").close();toast("Impostazioni salvate");loadConf()};
 function openRetry(s){$("rt").textContent=`Riprova: compito ${s.num}`;$("re").innerHTML=execOptions(s.exec);
   $("rs").value=s.max_steps||25;$("rdlg").dataset.n=s.num;$("rdlg").showModal()}
@@ -1979,6 +2129,7 @@ class H(BaseHTTPRequestHandler):
             return self.js(200,FREELLM_CACHE)
         if path == "/api/models": return self.js(200,{"models":model_inventory()})
         if path == "/api/quota": return self.js(200, plan_quota())
+        if path == "/api/cli-clients": return self.js(200, cli_clients())
         if path == "/api/pin": return self.js(200,{"required":bool(PIN)})
         if path == "/api/project/chat":
             q=__import__("urllib.parse",fromlist=["parse_qs"]).parse_qs(__import__("urllib.parse",fromlist=["urlsplit"]).urlsplit(self.path).query); project=(q.get("path") or [""])[0]
@@ -2054,7 +2205,12 @@ class H(BaseHTTPRequestHandler):
                 audit=os.path.join(G,"audit.jsonl"); os.makedirs(G,exist_ok=True)
                 with open(audit,"a") as f: f.write(json.dumps({"time":time.time(),"event":"remote_job","host":host,"op":op},ensure_ascii=False)+"\n")
                 try:
-                    proc=subprocess.run(["ssh","-T","-o","BatchMode=yes","-o","StrictHostKeyChecking=yes","--",host,"python3","/opt/agent-dashboard/remote-worker.py"],input=json.dumps(job),capture_output=True,text=True,timeout=job["timeout"]+15)
+                    proc=subprocess.run(["ssh","-T","-o","BatchMode=yes","-o","IdentitiesOnly=yes",
+                                         "-i",os.path.join(G,"ssh_key"),
+                                         "-o","UserKnownHostsFile="+os.path.join(G,"known_hosts"),
+                                         "-o","StrictHostKeyChecking=yes","--",host,
+                                         'sh -c "python3 /opt/agent-dashboard/remote-worker.py 2>/dev/null || exec python3 $HOME/agent-dashboard/remote-worker.py"'],
+                                        input=json.dumps(job),capture_output=True,text=True,timeout=job["timeout"]+15)
                     result=json.loads(proc.stdout[:100000] or "{}")
                     return self.js(200 if proc.returncode==0 else 502,{"host":host,"result":result,"exit":proc.returncode})
                 except (OSError,subprocess.TimeoutExpired,ValueError) as ex: return self.js(502,{"error":str(ex)[:300]})
