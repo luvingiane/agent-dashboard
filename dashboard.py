@@ -1212,8 +1212,10 @@ aside{background:var(--surface);border-right:1px solid var(--border)}
 @keyframes p{50%{opacity:.3}}
 .item .t{font-size:13px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .item .m{font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:flex;align-items:center;gap:6px;margin-top:2px}
+.item .m>*{flex:none;display:inline-flex;align-items:center;vertical-align:middle}
 .prioic{display:inline-flex;align-items:center}
 .prioic .mico{width:12px;height:12px}
+.item .m .dot{vertical-align:middle}
 .item .tw{min-width:0;flex:1}
 main{border-right:1px solid var(--border)}
 .head{padding:10px 18px;border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;gap:8px}
@@ -1702,7 +1704,7 @@ function renderList(){
   __L.innerHTML=l.map(j=>{const top=Object.entries(j.models).sort((a,b)=>b[1]-a[1])[0];
     const title=j.title.replace(/^Compito\s*\d+\s*[—-]\s*/,"").replace(/^\d+\s*[-–]\s*/,"");
     const pr=j.prio==2?`<span class="prioic" style="color:var(--bad)" title="priorità alta">${mico("up")}</span>`:j.prio==0?`<span class="prioic" style="color:var(--accent)" title="priorità bassa">${mico("down")}</span>`:`<span class="prioic" style="color:var(--text)" title="priorità normale">${mico("arrow")}</span>`;
-    const stIc=j.state=="in corso"?`<span class="dot in-corso" style="display:inline-block" title="in corso"></span>`:j.state=="fatto"?(j.kind=="OK"?`<span class="prioic" style="color:var(--ok)" title="fatto e rivisto">${mico("task")}${mico("task")}</span>`:`<span class="prioic" style="color:var(--ok)" title="fatto">${mico("task")}</span>`):j.kind=="SCARTATO"?`<span class="prioic" style="color:var(--bad)" title="scartato">${mico("x")}</span>`:`<span class="prioic" style="color:var(--muted)" title="${esc(j.state)}">${mico("dur")}</span>`;
+    const stIc=j.state=="in corso"?``:j.state=="fatto"?(j.kind=="OK"?`<span class="prioic" style="color:var(--ok)" title="fatto e rivisto">${mico("task")}${mico("task")}</span>`:`<span class="prioic" style="color:var(--ok)" title="fatto">${mico("task")}</span>`):j.kind=="SCARTATO"?`<span class="prioic" style="color:var(--bad)" title="scartato">${mico("x")}</span>`:`<span class="prioic" style="color:var(--muted)" title="${esc(j.state)}">${mico("dur")}</span>`;
     const reviewDot=j.reviewing||j.kind?`<div title="${j.reviewing?"Revisione in corso":j.kind=="SCARTATO"?"Revisione respinta":"Revisione superata"}" class="dot review ${j.reviewing?"pending":j.kind=="SCARTATO"?"rejected":""}"></div>`:"";
     const repeat=j.repeated?`<span class="badge warn" title="Compito rilanciato">↻</span>`:"";
     const modelIcon=j.state=="in corso"&&j.last_model?mi(j.last_model,1,"run"):(top?mi(top[0],1):"");
