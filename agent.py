@@ -543,6 +543,17 @@ def handoff_to_cli(num, name, model, log):
     limited = cli_limited()
     hosts = [str(h) for h in _json_load(os.path.join(GEMINI, "settings.json"), {})
              .get("remote_hosts") or []]
+    # a subscription CLI only runs tasks with a workdir (cli-run.sh refuses
+    # otherwise): without one the task must stay on the API models
+    if not _json_load(os.path.join(GEMINI, "task-workdirs.json"), {}).get(str(num)):
+        if log and not CD_WAITS.get("no_wd"):
+            CD_WAITS["no_wd"] = True
+            log.write(json.dumps({"step": "fallback", "t": round(time.time(), 1), "from": model,
+                                  "to": None, "cooldowns": CD_WAITS["n"],
+                                  "note": "task senza workdir: le CLI non la possono eseguire, resto su API"}) + "\n")
+            log.flush()
+        print(f"[{name}] fallback non possibile: la task non ha una workdir, resto su API", file=sys.stderr, flush=True)
+        return None
     picked = None
     for entry in cfg["order"]:
         if entry in limited or any(k.startswith(entry + "@") for k in limited):

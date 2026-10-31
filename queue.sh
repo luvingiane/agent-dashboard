@@ -92,8 +92,13 @@ if m.startswith("cli:") and m not in lim:
 if m in lim:
     fb = j(g + "/settings.json").get("fallback") or ["cli:codex", "cli:claude"]
     m = next((x for x in fb if x.startswith("cli:") and x not in lim), "wait")
-# third field: 1 = the task has a workdir (repo task)
-print(m, int(j(g + "/task-steps.json").get(n, 25)), 1 if j(g + "/task-workdirs.json").get(n) else 0)' "$G" "$1"
+# third field: 1 = the task has a workdir (repo task). A subscription CLI can
+# only run repo tasks (cli-run.sh refuses without a workdir): without one the
+# executor falls back to the default model, so the task stays on the API
+wd = bool(j(g + "/task-workdirs.json").get(n))
+if m.startswith("cli:") and not wd:
+    m = "-"
+print(m, int(j(g + "/task-steps.json").get(n, 25)), 1 if wd else 0)' "$G" "$1"
 }
 
 # tasks already started by this queue, as name@mtime of the task file:
