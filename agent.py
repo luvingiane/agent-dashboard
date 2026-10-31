@@ -513,6 +513,9 @@ def call(key, model, messages, tools, log=None):
                 cands = [model]
         mid, wait = _reserve(estimate, cands, lim)
         if not mid:
+            # log the wait so the task is not "stale" (watchdog) while every
+            # model is in cooldown: retry in <=60 s and say so
+            print(f"api wait: modelli in cooldown/occupati, riprovo tra {min(wait, 60):.0f}s", file=sys.stderr, flush=True)
             time.sleep(min(wait, 60))
             continue
         body["model"] = mid
