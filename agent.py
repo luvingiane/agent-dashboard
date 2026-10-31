@@ -838,15 +838,30 @@ def main():
             missing = [w for w in wanted if not os.path.exists(w)]
             if missing and nudges < 8:
                 # the model stopped without writing the report: do NOT end the
-                # task, force a write_file call and go on
+                # task, force a write_file call (with an example to copy) and go on
                 nudges += 1
                 why = ("Il compito NON è finito: manca " + ", ".join(missing) +
-                       ". Chiama ADESSO lo strumento write_file con path esatto e content completo del report. "
-                       "Senza quel file il compito non viene considerato fatto e riparte.")
+                       ". DEVI chiamare lo strumento write_file ORA, con path esatto e content completo. "
+                       "Esempio di chiamata da fare subito: "
+                       '{"name":"write_file","arguments":{"path":"' + missing[0] + '","content":"# Report\\n\\n..."}}'
+                       + " Senza quel file il compito riparte.")
                 messages.append({"role": "user", "content": why})
                 log.write(json.dumps({"step": step, "t": round(time.time(), 1), "nudge": why}) + "\n")
                 log.flush()
                 continue
+            if missing and nudges >= 8:
+                # fallback: the runner writes a draft report from the evidence,
+                # so the task can close (FATTO) and be reviewed instead of looping
+                stub = ("# Report (bozza automatica del runner)\n\nIl modello non ha scritto il report dopo 8 richiami. "
+                        "Evidenze raccolte:\n\n" + "\n".join("- " + str(e)[:300] for e in EVIDENCE[-20:]) +
+                        "\n\nDa completare alla prossima revisione.\n")
+                try:
+                    with open(missing[0], "w") as f:
+                        f.write(stub)
+                    print(f"[{name}] report bozza scritto dal runner: {missing[0]}", file=sys.stderr)
+                    missing = [w for w in wanted if not os.path.exists(w)]
+                except OSError as e:
+                    print(f"[{name}] impossibile scrivere la bozza: {e}", file=sys.stderr)
             print(f"[{name}] fine dopo {step + 1} passi ({d.get('model')}):\n{msg.get('content')}")
             if REPO:	# FATTO, commit and review: cli-run.sh, after its checks
                 return 0
