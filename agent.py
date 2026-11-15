@@ -356,6 +356,16 @@ LIMITS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "model-li
 LEARNED_FILE = os.path.join(GEMINI, "logs", "model-limits.learned.json")
 MODELS_CACHE = os.path.abspath(os.environ.get("AGENT_MODELS_CACHE", os.path.join(GEMINI, "logs", "models.cache.json")))
 MODELS_URL = API.replace("/chat/completions", "/models")
+TPM_LEARN_TTL = int(os.environ.get("AGENT_TPM_LEARN_TTL", str(6 * 3600)))
+# a model with a used-up quota is tried again at most this often, even when the
+# gateway says the reset is hours away (keys change, quotas reset early)
+PROBE_EVERY = int(os.environ.get("AGENT_COOLDOWN_PROBE", "1800"))
+# the gateway itself is down (502/503/504, network error): one short pause
+# shared by all runners, instead of resting every model for 15 minutes
+GATEWAY_FILE = os.path.join(GEMINI, "logs", "gateway.down")
+# models that refused this task's request (400/413/422): skipped by this
+# process only, the other tasks keep using them
+SKIP = set()
 
 
 def _locked(path):
@@ -382,7 +392,13 @@ def limits():
     out = {"default": base.get("default", {"tpm": 7000, "rpm": 10}),
            "prefer": base.get("prefer", []), "models": dict(base.get("models", {})),
            "avoid_prefix": [str(x) for x in base.get("avoid_prefix", [])]}
+    now = time.time()
     for mid, v in _json_load(LEARNED_FILE, {}).items():
+        v = dict(v)
+        # a learned tokens-per-minute limit expires: without this it only ever
+        # went down (to the 4000 floor) and the model stayed throttled for good
+        if "tpm" in v and now - float(v.get("tpm_at") or 0) > TPM_LEARN_TTL:
+            v.pop("tpm")
         out["models"][mid] = {**out["models"].get(mid, {}), **v}
     # The dashboard's per-model list is the live order for automatic judge
     # and task fallback selection; keep configured entries ahead of defaults.
@@ -408,6 +424,36 @@ def learn(mid, **v):
         f.seek(0)
         f.truncate()
         json.dump(d, f, indent=1)
+
+
+def gateway_wait():
+    """Seconds left of the shared "gateway down" pause (0 = none)."""
+    return max(0.0, float(_json_load(GATEWAY_FILE, {}).get("until") or 0) - time.time())
+
+
+def gateway_fail():
+    """The gateway did not answer: pause all runners 15 s, doubling up to 120 s
+    while it keeps failing. Requests already in flight when the pause started
+    do not lengthen it."""
+    with _locked(GATEWAY_FILE) as f:
+        try:
+            d = json.loads(f.read() or "{}")
+        except ValueError:
+            d = {}
+        now = time.time()
+        if float(d.get("until") or 0) > now:
+            return
+        n = int(d.get("n") or 0) + 1
+        f.seek(0)
+        f.truncate()
+        json.dump({"until": now + min(120, 15 * 2 ** (n - 1)), "n": n, "since": d.get("since") or now}, f)
+
+
+def gateway_ok():
+    try:
+        os.remove(GATEWAY_FILE)
+    except OSError:
+        pass
 
 
 def ready_models(key):
@@ -458,7 +504,13 @@ def _ledger_add(n, mid):
 def _reserve(estimate, candidates, lim):
     """Atomically pick the first candidate with room (global cap, model's
     tokens and requests per minute, no cooldown) and book the request on it.
-    Returns (model, 0) or (None, seconds to wait)."""
+    Returns (model, 0, "") or (None, seconds to wait, why): why is "gateway"
+    (the gateway is down), "cap" (the owner's cap on all agents), "cooldown"
+    (every candidate is resting after an error) or "busy" (at least one
+    candidate is only at its per-minute limit: it is free again within a minute)."""
+    gw = gateway_wait()
+    if gw > 0:
+        return None, max(1.0, gw), "gateway"
     with _locked(TPM_LEDGER) as f:
         now = time.time()
         rows = _rows(f, now)
@@ -467,12 +519,14 @@ def _reserve(estimate, candidates, lim):
         if TPM_LIMIT and rows and used + estimate > TPM_LIMIT:
             _write(f, rows)
             return None, max(1.0, min(60 * max(1.0, n / TPM_LIMIT) - (now - t)
-                                      for t, n, _ in rows))
+                                      for t, n, _ in rows)), "cap"
         waits = []
+        cooling = 0
         for mid in candidates:
             ml = model_limit(lim, mid)
             if ml.get("until", 0) > now:
                 waits.append(ml["until"] - now)
+                cooling += 1
                 continue
             mine = [(t, n) for t, n, m in recent if m == mid]
             tok = sum(n for _, n in mine)
@@ -481,9 +535,10 @@ def _reserve(estimate, candidates, lim):
                 continue
             rows.append((now, estimate, mid))
             _write(f, rows)
-            return mid, 0
+            return mid, 0, ""
         _write(f, rows)
-        return None, max(1.0, min(waits or [10.0]))
+        why = "cooldown" if candidates and cooling == len(candidates) else "busy"
+        return None, max(1.0, min(waits or [10.0])), why
 
 
 TEAM = [m.strip() for m in os.environ.get("AGENT_TEAM", "").split(",") if m.strip()]
@@ -498,7 +553,10 @@ class ApiCooldownFallback(RuntimeError):
 # "api_fallback": {enabled, cooldowns, order})
 CD_WAITS = {"n": 0}
 
-API_FALLBACK_DEFAULT = {"enabled": True, "cooldowns": 8,
+# "cooldowns": waits in a row with the whole pool resting (or the gateway down)
+# before the handoff; "max_wait_s": when the first model comes back later than
+# this, the handoff is immediate (no point in counting waits)
+API_FALLBACK_DEFAULT = {"enabled": True, "cooldowns": 8, "max_wait_s": 120,
                         "order": ["cli:vibe", "cli:codex", "cli:claude"]}
 
 
@@ -509,6 +567,10 @@ def api_fallback_cfg():
         cfg["enabled"] = bool(v.get("enabled", cfg["enabled"]))
         try:
             cfg["cooldowns"] = max(1, min(120, int(v.get("cooldowns") or 8)))
+        except (TypeError, ValueError):
+            pass
+        try:
+            cfg["max_wait_s"] = max(30, min(3600, int(v.get("max_wait_s") or 120)))
         except (TypeError, ValueError):
             pass
         order = [str(x) for x in (v.get("order") or [])
@@ -605,11 +667,14 @@ def handoff_to_cli(num, name, model, log):
     return picked
 
 
-def call(key, model, messages, tools, log=None, cooldown_limit=0):
+def call(key, model, messages, tools, log=None, cooldown_limit=0, max_wait=0):
     body = {"model": model, "messages": messages, "tools": tools}
     estimate = len(json.dumps(body)) // 3 + 1500	# prompt + room for the answer
-    errors = cooldowns = 0
-    while errors < 12:
+    # errors: failures that say nothing about one model (unknown HTTP codes,
+    # a fixed model refusing the request); soft: one model resting or skipped,
+    # the next one is tried at once, so they must not end the task early
+    errors = soft = 0
+    while errors < 12 and soft < 80:
         lim = limits()
         if model == "auto" and TEAM:
             ready = ready_models(key)
@@ -628,19 +693,33 @@ def call(key, model, messages, tools, log=None, cooldown_limit=0):
                 cands = [m for m in lim["prefer"] if m in ready] + [m for m in sorted(ready) if m not in lim["prefer"] and not any(m.startswith(p) for p in avoid)] + ["auto"]
             else:
                 cands = [model]
-        mid, wait = _reserve(estimate, cands, lim)
+        cands = [m for m in cands if m not in SKIP] or cands
+        mid, wait, why = _reserve(estimate, cands, lim)
         if not mid:
-            cooldowns += 1
-            CD_WAITS["n"] += 1
+            # only a pool that is really unavailable (every model resting, or
+            # the gateway down) counts towards the handoff to a CLI: a model
+            # at its per-minute limit or the owner's cap frees up by itself
+            real = why in ("cooldown", "gateway")
+            if real:
+                CD_WAITS["n"] += 1
+                CD_WAITS.setdefault("since", time.time())
             # log the wait so the task is not "stale" (watchdog) while every
             # model is in cooldown: retry in <=60 s and say so
             if log:
-                log.write(json.dumps({"step": "cd", "t": round(time.time(), 1),
-                                      "model": model, "wait": round(min(wait, 60))}) + "\n")
+                log.write(json.dumps({"step": "cd", "t": round(time.time(), 1), "model": model,
+                                      "wait": round(min(wait, 60)), "why": why,
+                                      "free_in": round(wait)}) + "\n")
                 log.flush()
-            if cooldown_limit and cooldowns >= cooldown_limit:
-                raise ApiCooldownFallback(cooldowns)
-            print(f"[{time.strftime('%H:%M:%S')}] api wait: modelli in cooldown/occupati, riprovo tra {min(wait, 60):.0f}s", file=sys.stderr, flush=True)
+            # hand off after too many waits in a row, or at once when the
+            # first model comes back too late, or when the pool has been
+            # unavailable for max_wait seconds already
+            if cooldown_limit and real and (
+                    CD_WAITS["n"] >= cooldown_limit
+                    or (max_wait and (wait > max_wait or time.time() - CD_WAITS["since"] >= max_wait))):
+                raise ApiCooldownFallback(CD_WAITS["n"])
+            label = {"gateway": "gateway non raggiungibile", "cap": "tetto token di tutti gli agenti",
+                     "cooldown": "modelli in cooldown", "busy": "modelli occupati"}[why]
+            print(f"[{time.strftime('%H:%M:%S')}] api wait: {label}, riprovo tra {min(wait, 60):.0f}s", file=sys.stderr, flush=True)
             time.sleep(min(wait, 60))
             continue
         body["model"] = mid
@@ -704,6 +783,9 @@ def call(key, model, messages, tools, log=None, cooldown_limit=0):
                 used = int((usage or {}).get("total_tokens") or estimate)
                 if used > estimate:
                     _ledger_add(used - estimate, mid)
+                gateway_ok()
+                CD_WAITS["n"] = 0
+                CD_WAITS.pop("since", None)
                 return out
             if r.status_code == 200:
                 out = r.json()
@@ -711,6 +793,9 @@ def call(key, model, messages, tools, log=None, cooldown_limit=0):
                 if used > estimate:	# booked too little: add the rest
                     _ledger_add(used - estimate, mid)
                 out["_picked"] = mid
+                gateway_ok()
+                CD_WAITS["n"] = 0
+                CD_WAITS.pop("since", None)
                 return out
             if r.status_code == 429:
                 # compact: only the error code and when the limit resets matter
@@ -727,13 +812,28 @@ def call(key, model, messages, tools, log=None, cooldown_limit=0):
             code = r.status_code
         except requests.RequestException as e:
             err, code = str(e), 0
-        errors += 1
         print(f"api error on {mid} ({err})", file=sys.stderr, flush=True)
-        if mid != "auto" and code in (400, 404, 413, 422, 429, 502, 503, 504):
-            # this model, not the whole gateway: rest it and try the next one now.
-            # A 429 also teaches its limit: what we sent it in the last
-            # minute was too much.
-            now = time.time()
+        now = time.time()
+        if code in (0, 502, 503, 504):
+            # the gateway (or the proxy in front of it), not this model: one
+            # short pause for every runner. The model rests a minute too, in
+            # case the fault is its provider: the next try goes to another one
+            # and a success there clears the pause.
+            soft += 1
+            gateway_fail()
+            if mid != "auto":
+                learn(mid, until=now + 60)
+            continue
+        if code in (400, 413, 422) and mid != "auto" and len(cands) > 1:
+            # this request does not fit this model (too long, unsupported
+            # parameter): skip it for this task only, the others still use it
+            soft += 1
+            SKIP.add(mid)
+            continue
+        if code in (404, 429):
+            # this model: rest it and try the next one now. A 429 also teaches
+            # its limit: what we sent it in the last minute was too much.
+            soft += 1
             rest = 90 if code == 429 else 900
             ra = r.headers.get("retry-after", "")
             if ra.isdigit():
@@ -742,17 +842,23 @@ def call(key, model, messages, tools, log=None, cooldown_limit=0):
             m = re.search(r'"retryAtMs"\s*:\s*(\d+)', r.text)
             if m:
                 rest = max(30, int(m.group(1)) / 1000 - now)
-            v = {"until": now + rest}
+            v = {"until": now + min(rest, PROBE_EVERY)}
+            if rest > PROBE_EVERY:
+                v["reset"] = now + rest	# what the gateway said; "until" is the next probe
             # a short wait means too many tokens in the minute: learn the
             # limit. A long one is a used-up quota, not a per-minute limit.
-            if code == 429 and rest <= 120:
+            if code == 429 and rest <= 120 and mid != "auto":
                 with _locked(TPM_LEDGER) as f:
                     rows = _rows(f, now)
                 sent = sum(n for t, n, m in rows if m == mid and now - t < 60)
                 if sent and sent <= model_limit(lim, mid)["tpm"]:
-                    v["tpm"] = max(4000, int(sent * 0.8))
+                    base = _json_load(LIMITS_FILE, {})
+                    conf = {**base.get("default", {}), **base.get("models", {}).get(mid, {})}.get("tpm", 7000)
+                    v["tpm"] = max(4000, int(conf * 0.1), int(sent * 0.8))
+                    v["tpm_at"] = now
             learn(mid, **v)
             continue
+        errors += 1
         time.sleep(min(120, 10 * 2 ** min(errors, 4)))
     raise SystemExit("api: troppi errori")
 
@@ -950,7 +1056,8 @@ def main():
         while True:
             try:
                 d = call(key, a.model, messages, tools, log=log,
-                         cooldown_limit=af["cooldowns"] if af_on else 0)
+                         cooldown_limit=af["cooldowns"] if af_on else 0,
+                         max_wait=af["max_wait_s"] if af_on else 0)
                 break
             except ApiCooldownFallback:
                 # too many cooldown waits: hand the task to a free CLI; the
@@ -959,10 +1066,6 @@ def main():
                 if picked:
                     return 3
                 time.sleep(30)   # every CLI is limited too: keep waiting on the API
-        if af_on and CD_WAITS["n"] >= af["cooldowns"]:
-            picked = handoff_to_cli(num, name, a.model, log)
-            if picked:
-                return 3
         steps_by[d.get("_picked") or d.get("model")] = steps_by.get(d.get("_picked") or d.get("model"), 0) + 1
         msg = d["choices"][0]["message"]
         log.write(json.dumps({"step": step, "t": round(time.time(), 1), "model": d.get("model"),

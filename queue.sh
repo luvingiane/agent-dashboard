@@ -101,6 +101,17 @@ if m.startswith("cli:") and not wd:
 print(m, int(j(g + "/task-steps.json").get(n, 25)), 1 if wd else 0)' "$G" "$1"
 }
 
+# how many tasks one subscription CLI runs at a time: settings "cli" ->
+# <name> -> "parallel" (default 1). The slot is the executor as assigned
+# (cli:vibe@host is its own slot); the setting is read by CLI name.
+cli_par() {
+	python3 -c 'import json,sys
+try:
+ n=sys.argv[2][4:].split("@")[0]
+ print(max(1,min(8,int((json.load(open(sys.argv[1])).get("cli") or {}).get(n,{}).get("parallel",1)))))
+except Exception: print(1)' "$G/settings.json" "$1"
+}
+
 # tasks already started by this queue, as name@mtime of the task file:
 # a task that ended without FATTO is not retried in the same run, unless
 # its file changed (owner's correction, Riprova, rework of a discarded report)
@@ -126,8 +137,27 @@ busy() {
 	esac
 }
 
+# tasks to start again in this run: relaunched by the watchdog, or handed
+# over from the API to a CLI (.requeue, written when a task ends with rc 3)
+requeue() {
+	for rf in "$G/logs/.watchdog-restart" "$G/logs/.requeue"; do
+		[ -f "$rf" ] || continue
+		mv -f "$rf" "$rf.read" 2>/dev/null || continue
+		while read -r wname; do
+			[ -n "$wname" ] || continue
+			wt="$G/tasks/$wname.md"
+			[ -f "$wt" ] || continue
+			wkey="$wname@$(stat -c %y "$wt" 2>/dev/null | tr -dc 0-9)"
+			tried="${tried/ $wkey / }"
+			case "$rf" in *.requeue) echo "$(date +%T) queue: rilancio $wname sulla CLI" ;; *) echo "$(date +%T) watchdog: rilancio $wname" ;; esac
+		done < "$rf.read"
+		rm -f "$rf.read"
+	done
+}
+
 echo "$(date +%T) queue: start (API in parallelo: $(par); CLI: una per CLI quando è libera)"
 while :; do
+	requeue
 	started=1 waiting=0 blocked=0
 	while [ "$started" = 1 ]; do
 		started=0
@@ -147,7 +177,7 @@ while :; do
 			[ "$m" = - ] && m=$MODEL
 			[ "$m" = wait ] && { waiting=1; continue; }	# every subscription CLI is at its usage limit
 			case "$m" in
-			cli:*) [ "$(busy "$m")" -eq 0 ] || { blocked=1; continue; }
+			cli:*) [ "$(busy "$m")" -lt "$(cli_par "$m")" ] || { blocked=1; continue; }
 				k=$m; cmd=(bash "$HERE/cli-run.sh" "$t" "${m#cli:}" "$G") ;;
 			api:* )
                 [ "$repo" = 1 ] || { echo "api:<modello> richiede task-workdirs.json"; continue; }
@@ -158,7 +188,7 @@ while :; do
                     [ "$(busy cli:api)" -eq 0 ] && [ "$(busy api)" -lt "$(par)" ] || { blocked=1; continue; }
                     tr=$(python3 "$HERE/team.py" "$G"); team=${tr#team }
                     case "$tr" in team\ *) ;; *) team="" ;; esac
-                    k=cli:api; cmd=(env AGENT_TEAM="$team" OP2_TPM_LIMIT="$(tpm)" bash "$HERE/cli-run.sh" "$t" api "$G" "$m")
+                    k=cli:api; cmd=(env AGENT_TEAM="$team" bash "$HERE/cli-run.sh" "$t" api "$G" "$m")
                 else
                     [ "$(busy api)" -lt "$(par)" ] || { blocked=1; continue; }
                     k=api; cmd=(python3 "$HERE/agent.py" "$t" --model "$m" --max-steps "$st")
@@ -166,7 +196,13 @@ while :; do
 			esac
 			tried="$tried$key "
 			echo "$(date +%T) start $name ($m)"
-			( "${cmd[@]}" > "$G/logs/$name.out" 2>&1; rc=$?; echo "$(date +%T) end $name rc=$rc" ) &
+			( "${cmd[@]}" > "$G/logs/$name.out" 2>&1; rc=$?; echo "$(date +%T) end $name rc=$rc"
+			  # rc 3 from agent.py = handed over to a subscription CLI: ask the
+			  # queue to start it there now (its file did not change, so it
+			  # would stay in `tried` and never run)
+			  if [ "$rc" = 3 ] && tail -c 600 "$G/logs/$name.out" | grep -q "fallback API->CLI"; then
+				echo "$name" >> "$G/logs/.requeue"
+			  fi ) &
 			kind[$!]=$k
 			started=1
 			break
@@ -175,6 +211,8 @@ while :; do
 	# stay alive while tasks wait for a usage-limit reset or for a slot held
 	# by another queue's task
 	[ "$(count all)" -gt 0 ] || [ "$waiting" = 1 ] || [ "$blocked" = 1 ] || {
+		# a task that ended at once with a handoff left its name here
+		[ -f "$G/logs/.requeue" ] && continue
 		[ "$SERVE" = 1 ] || break
 		sleep "${QUEUE_POLL:-15}"
 		if [ "$SERVE" = 1 ]; then
@@ -197,18 +235,6 @@ while :; do
 	# or alive but no writes for WATCHDOG_STALE seconds), park after WATCHDOG_MAX
 	if [ -f "$HERE/watchdog.py" ]; then
 		python3 "$HERE/watchdog.py" "$G" >> "$G/logs/watchdog.log" 2>&1 || true
-		rf="$G/logs/.watchdog-restart"
-		if [ -f "$rf" ]; then
-			while read -r wname; do
-				[ -n "$wname" ] || continue
-				wt="$G/tasks/$wname.md"
-				[ -f "$wt" ] || continue
-				wkey="$wname@$(stat -c %y "$wt" 2>/dev/null | tr -dc 0-9)"
-				tried="${tried/ $wkey / }"
-				echo "$(date +%T) watchdog: rilancio $wname"
-			done < "$rf"
-			rm -f "$rf"
-		fi
 	fi
 done
 echo "$(date +%T) queue: all done"
