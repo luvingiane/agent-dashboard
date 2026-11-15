@@ -221,6 +221,10 @@ while :; do
 				paused_name=${pause_file##*/}; paused_name=${paused_name%.remote-paused}
 				paused_task="$G/tasks/$paused_name.md"
 				[ -f "$paused_task" ] || continue
+				# the client is off or refuses: try again every QUEUE_PAUSE_RETRY
+				# seconds, not at every poll (cli-run.sh rewrites the file at each
+				# failed try, so its age is the time since the last one)
+				[ $(( $(date +%s) - $(stat -c %Y "$pause_file" 2>/dev/null || echo 0) )) -ge "${QUEUE_PAUSE_RETRY:-300}" ] || continue
 				paused_key="$paused_name@$(stat -c %y "$paused_task" 2>/dev/null | tr -dc 0-9)"
 				tried="${tried/ $paused_key / }"
 			done
