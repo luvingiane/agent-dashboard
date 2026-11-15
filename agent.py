@@ -668,6 +668,10 @@ def handoff_to_cli(num, name, model, log):
 
 
 def call(key, model, messages, tools, log=None, cooldown_limit=0, max_wait=0):
+    # model: "auto", one model id, or a list of ids to rotate on (reviewers)
+    pool = [m for m in model] if isinstance(model, (list, tuple)) else None
+    if pool:
+        model = "+".join(pool)
     body = {"model": model, "messages": messages, "tools": tools}
     estimate = len(json.dumps(body)) // 3 + 1500	# prompt + room for the answer
     # errors: failures that say nothing about one model (unknown HTTP codes,
@@ -676,7 +680,9 @@ def call(key, model, messages, tools, log=None, cooldown_limit=0, max_wait=0):
     errors = soft = 0
     while errors < 12 and soft < 80:
         lim = limits()
-        if model == "auto" and TEAM:
+        if pool:
+            cands = list(pool)
+        elif model == "auto" and TEAM:
             ready = ready_models(key)
             cands = [m for m in TEAM if m in ready] or list(TEAM)
         elif model == "auto":
@@ -879,18 +885,18 @@ def main_model(counts):
     return max(real, key=real.get) if real else None
 
 
-def pick_reviewer(worker, key):
-    """A model ranked above the worker in the prefer list, ready now, best
-    first; None = nobody above it (the worker was the best): Claude."""
+def pick_reviewers(worker, key):
+    """The models ranked above the worker in the prefer list that are ready
+    now, best first; empty = nobody above it (the worker was the best): Claude.
+    All of them, not only the first: one reviewer at its per-minute limit made
+    every review wait a minute per step while the others were free."""
     lim = limits()
     prefer = lim["prefer"]
     top = prefer.index(worker) if worker in prefer else len(prefer)
     ready = ready_models(key)
     now = time.time()
-    for m in prefer[:top]:
-        if m in ready and model_limit(lim, m).get("until", 0) <= now:
-            return m
-    return None
+    return [m for m in prefer[:top]
+            if m in ready and model_limit(lim, m).get("until", 0) <= now]
 
 
 def hand_to_claude(name, task_text, wanted, worker, why):
@@ -907,8 +913,9 @@ def review(key, name, task_text, wanted, worker, log, max_steps=14):
     reports = [w for w in wanted if os.path.exists(w)]
     if not reports:
         return
-    reviewer = pick_reviewer(worker, key)
-    if not reviewer:
+    reviewers = pick_reviewers(worker, key)
+    reviewer = ", ".join(reviewers)
+    if not reviewers:
         hand_to_claude(name, task_text, wanted, worker,
                        "primo della lista" if worker else "modello sconosciuto")
         return
@@ -923,7 +930,7 @@ def review(key, name, task_text, wanted, worker, log, max_steps=14):
     for step in range(max_steps):
         compact(messages)
         try:
-            d = call(key, reviewer, messages, TOOLS, log=log)
+            d = call(key, reviewers, messages, TOOLS, log=log)
         except SystemExit:
             hand_to_claude(name, task_text, wanted, worker, f"revisore {reviewer} non disponibile")
             return

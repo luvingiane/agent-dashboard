@@ -158,6 +158,15 @@ class Reserve(Base):
         a.time.sleep = lambda s: os.remove(a.TPM_LEDGER)
         self.assertEqual(self.call("m-a", cooldown_limit=1, max_wait=1)["_picked"], "m-a")
 
+    def test_review_uses_every_better_model(self):
+        a = self.agent
+        a.limits = lambda: {**self.lim(), "prefer": ["m-a", "m-b", "m-c"]}
+        self.assertEqual(a.pick_reviewers("m-c", "test"), ["m-a", "m-b"])
+        self.assertEqual(a.pick_reviewers("m-a", "test"), [])	# the best one: Claude
+        # rpm 1: the second call goes to the next reviewer instead of waiting
+        picked = [self.call(["m-a", "m-b"])["_picked"] for _ in range(2)]
+        self.assertEqual(picked, ["m-a", "m-b"])
+
     def test_learned_tpm_expires(self):
         a = self.agent
         a.learn("m-a", tpm=4000, tpm_at=time.time())
