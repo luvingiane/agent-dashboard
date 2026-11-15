@@ -1,0 +1,48 @@
+services:
+  dashboard:
+    build:
+      context: .
+      args:
+        AGENT_UID: ${AGENT_UID:-1000}
+        AGENT_GID: ${AGENT_GID:-1000}
+    user: "${AGENT_UID:-1000}:${AGENT_GID:-1000}"
+    ports:
+      - "${AGENT_PORT:-8765}:8765"
+    environment:
+      AGENT_DATA: /data
+      AGENT_WORKDIR: /workspace
+      AGENT_DASH_HOST: 0.0.0.0
+      AGENT_DASH_PORT: 8765
+      AGENT_DASH_PIN: ${AGENT_DASH_PIN:?set AGENT_DASH_PIN in .env}
+      AGENT_API_URL: ${AGENT_API_URL:-https://api.freellmapi.com/v1/chat/completions}
+      AGENT_API_KEY_FILE: /run/secrets/llm_api_key
+      AGENT_SSH_HOSTS: ${AGENT_SSH_HOSTS:-}
+      AGENT_REMOTE_ROOTS: ${AGENT_REMOTE_ROOTS:-}
+      AGENT_PROJECT_ROOTS: ${AGENT_PROJECT_ROOTS:-/workspace}
+      AGENT_EXTRA_ROOTS: ${AGENT_PROJECT_ROOTS:-/workspace}
+      AGENT_ROOT_ONEPLUS2: ${AGENT_ROOT_ONEPLUS2:-/workspace/oneplus2}
+      AGENT_ROOT_ZTOS: ${AGENT_ROOT_ZTOS:-/workspace/ztOS}
+      AGENT_ROOT_DASHBOARD: ${AGENT_ROOT_DASHBOARD:-/workspace/agent-dashboard}
+      AGENT_SSH_KEY_FILE: /run/secrets/ssh_key
+    secrets:
+      - llm_api_key
+      - ssh_key
+    volumes:
+      - agent-data:/data
+      - ${AGENT_REPOS_DIR:-./workspace}:/workspace
+      - ${AGENT_SSH_CONFIG_FILE:-./docker/ssh_config}:/home/agent/.ssh/config:ro
+      - ${AGENT_KNOWN_HOSTS_FILE:-./docker/known_hosts}:/home/agent/.ssh/known_hosts:ro
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+      - seccomp:unconfined
+    cap_drop:
+      - ALL
+
+secrets:
+  llm_api_key:
+    file: ${AGENT_API_KEY_FILE:-./secrets/llm_api_key}
+  ssh_key:
+    file: ${AGENT_SSH_KEY_FILE:-./secrets/ssh_key}
+volumes:
+  agent-data:

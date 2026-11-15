@@ -1,0 +1,7 @@
+.git
+.env
+secrets/
+workspace/
+agent-data/
+__pycache__/
+*.pyc

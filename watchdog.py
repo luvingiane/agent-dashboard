@@ -113,10 +113,34 @@ def log(msg):
     print("%s watchdog %s" % (time.strftime("%T"), msg), flush=True)
 
 
+def cli_slot(models, name):
+    """The subscription CLI slot a task is assigned to ("cli:vibe@host"), the
+    queue runs one task per slot at a time; "" for API tasks."""
+    m = models.get(str(int(re.match(r"(\d+)", name).group(1)))) or ""
+    return ":".join(m.split(":")[:2]) if m.startswith("cli:") else ""
+
+
+def waiting(name, alive, models):
+    """A task without a process is not dead when the queue has not had the
+    chance to start it: its slot is busy with another task (one task per CLI
+    at a time), or it was just handed over from the API to a CLI (cli-run.sh
+    ends with rc=3 "fallback API->CLI ... la coda lo rilancia lì") or paused
+    because the SSH host was unreachable (rc 75). Counting those made a task
+    that only waited its turn parked after 3 minutes."""
+    slot = cli_slot(models, name)
+    if slot and any(cli_slot(models, other) == slot for other in alive if other != name):
+        return "aspetta il suo turno (%s occupato)" % slot
+    tail = [l for l in read(os.path.join(LOGS, name + ".out"))[-1500:].splitlines() if l.strip()][-1:]
+    if tail and ("fallback API->CLI" in tail[0] or "compito in pausa" in tail[0]):
+        return "passato a una CLI / in pausa, lo rilancia la coda"
+    return ""
+
+
 def main():
     now = time.time()
     done = done_set()
     alive = running()
+    models = load(os.path.join(G, "task-models.json"), {})
     wd = load(WDOG_FILE, {})
     restart = []
     for name in task_names():
@@ -139,9 +163,14 @@ def main():
             stuck = bool(la and now - la > STALE)
             why = "nessuna scrittura da %ds, pid %d" % (int(now - la), alive[name]) if stuck else ""
         else:
-            # no process: if it ran before and has no FATTO, it is stuck too
-            stuck = bool(la)
+            # no process: if it ran before and has no FATTO, it is stuck too,
+            # unless it is only waiting for the queue to start it
+            wait_why = waiting(name, alive, models) if la else ""
+            stuck = bool(la) and not wait_why
             why = "processo morto senza FATTO"
+            if wait_why and now - float(wd.get(name + ".wlog", 0)) > 1800:
+                wd[name + ".wlog"] = now
+                log("%s non conteggiato: %s" % (name, wait_why))
         if stuck:
             n = int(wd.get(name, 0)) + 1
             wd[name] = n
