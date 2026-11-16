@@ -174,12 +174,15 @@ def run_scratch(name, repo, model, prompt, env, timeout, net, stream=False):
     home = os.path.expanduser("~")
     hide = []
     for d in (os.path.join(home, x) for x in (".ssh", ".gnupg", ".config/agent-keys", ".local/share/keyrings", ".claude")):
-        if os.path.isdir(d): hide += ["--tmpfs", d]
+        if os.path.isdir(d) and os.access(d, os.R_OK): hide += ["--tmpfs", d]
+    # as the unprivileged `agent` user these are already closed by ACL (not readable): nothing to hide,
+    # and bwrap cannot make mount points under another user's home
     for d in (os.path.join(repo, "backup"), os.path.join(repo, "backups"), os.path.join(repo, "keys")):
-        if os.path.isdir(d): hide += ["--tmpfs", d]
+        if os.path.isdir(d) and os.access(d, os.R_OK): hide += ["--tmpfs", d]
     cmd = ["bwrap", "--dev-bind", "/", "/"]
     if model != "codex":
-        cmd += ["--ro-bind", repo, repo]
+        if os.access(repo, os.W_OK):	# not writable for this user anyway (the agent user): no bind needed
+            cmd += ["--ro-bind", repo, repo]
         if not net:
             cmd += ["--unshare-net"]
     cmd += hide
