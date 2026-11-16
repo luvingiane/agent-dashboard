@@ -178,6 +178,28 @@ class Reserve(Base):
         self.assertEqual(a.model_limit(lim, "m-c")["tpm"], lim["default"]["tpm"])
 
 
+class Handoff(Base):
+    def test_client_that_refused_is_skipped(self):
+        a = self.agent
+        def j(name, v):
+            with open(os.path.join(self.data, name), "w") as f:
+                json.dump(v, f)
+        j("settings.json", {"remote_hosts": ["pc1", "pc2"], "cli_fallback_workdir": self.data,
+                            "api_fallback": {"order": ["cli:nonesiste"]}})
+        j("task-models.json", {"7": "cli:nonesiste@pc1"})
+        open(os.path.join(self.data, "logs", "07-x.remote-paused"), "w").close()
+        self.assertEqual(a.hosts_down(), {"pc1"})
+        self.assertEqual(a.handoff_to_cli(9, "09-y", "auto", None), "cli:nonesiste@pc2")
+        # every client down: the task stays on the API and gets no workdir
+        open(os.path.join(self.data, "logs", "09-y.remote-paused"), "w").close()
+        self.assertIsNone(a.handoff_to_cli(10, "10-z", "auto", None))
+        self.assertNotIn("10", a._json_load(os.path.join(self.data, "task-workdirs.json"), {}))
+        # an old pause does not count
+        for f in ("07-x", "09-y"):
+            os.utime(os.path.join(self.data, "logs", f + ".remote-paused"), (1, 1))
+        self.assertEqual(a.hosts_down(), set())
+
+
 STUB = '''#!/usr/bin/env python3
 import os, re, sys
 g = os.environ["AGENT_DATA"]; name = os.path.basename(sys.argv[1])[:-3]

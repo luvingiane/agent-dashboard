@@ -35,6 +35,7 @@ Configuration (environment):
   AGENT_PROMPT   optional file with project notes added to the system prompt
                  (default: $AGENT_DATA/prompt.md if present)
 """
+import glob
 import json
 import os
 import re
@@ -594,6 +595,25 @@ def cli_limited():
     return out
 
 
+def hosts_down(ttl=900):
+    """SSH clients a task was paused on in the last ttl seconds: cli-run.sh
+    leaves logs/<task>.remote-paused when the client refuses or does not
+    answer, and the queue's retries keep the file fresh while it is down."""
+    tm = _json_load(os.path.join(GEMINI, "task-models.json"), {})
+    now, out = time.time(), set()
+    for p in glob.glob(os.path.join(GEMINI, "logs", "*.remote-paused")):
+        try:
+            if now - os.path.getmtime(p) > ttl:
+                continue
+        except OSError:
+            continue
+        m = re.match(r"\d+", os.path.basename(p))
+        ex = str(tm.get(m.group(0).lstrip("0") or "0", "")) if m else ""
+        if "@" in ex:
+            out.add(ex.split("@", 1)[1])
+    return out
+
+
 def handoff_to_cli(num, name, model, log):
     """Too many cooldown waits on this task: assign it to the first free CLI
     of the configured order (task-models.json, like the dashboard does) and
@@ -605,6 +625,37 @@ def handoff_to_cli(num, name, model, log):
     limited = cli_limited()
     st = _json_load(os.path.join(GEMINI, "settings.json"), {})
     hosts = [str(h) for h in st.get("remote_hosts") or []]
+    # a client that just refused or did not answer (a task paused on it in
+    # the last 15 minutes) is not a place to send work: the task would only
+    # sit there paused. With no CLI left the task stays on the API.
+    down = hosts_down()
+    picked = None
+    for entry in cfg["order"]:
+        if entry in limited or any(k.startswith(entry + "@") for k in limited):
+            continue
+        target = entry
+        if "@" in entry:
+            if entry.split("@", 1)[1] in down:
+                continue
+        elif hosts and not shutil.which(entry[4:]):
+            up = [h for h in hosts if h not in down]
+            if not up:
+                continue
+            target = entry + "@" + up[0]
+        if target in limited:
+            continue
+        picked = target
+        break
+    if not picked:
+        if down and log and not CD_WAITS.get("no_host"):
+            CD_WAITS["no_host"] = True
+            log.write(json.dumps({"step": "fallback", "t": round(time.time(), 1), "from": model,
+                                  "to": None, "cooldowns": CD_WAITS["n"],
+                                  "note": "client non raggiungibili (%s): resto su API" % ", ".join(sorted(down))}) + "\n")
+            log.flush()
+            print(f"[{name}] fallback non possibile: client non raggiungibili ({', '.join(sorted(down))}), resto su API",
+                  file=sys.stderr, flush=True)
+        return None
     # a subscription CLI only runs repo tasks (cli-run.sh needs a workdir):
     # without one, give the task the default workdir (settings
     # cli_fallback_workdir or AGENT_WORKDIR) so the CLI can actually take it
@@ -632,19 +683,6 @@ def handoff_to_cli(num, name, model, log):
                 log.flush()
             print(f"[{name}] fallback non possibile: la task non ha una workdir e non c'è una di default, resto su API", file=sys.stderr, flush=True)
             return None
-    picked = None
-    for entry in cfg["order"]:
-        if entry in limited or any(k.startswith(entry + "@") for k in limited):
-            continue
-        target = entry
-        if "@" not in entry and hosts and not shutil.which(entry[4:]):
-            target = entry + "@" + hosts[0]
-        if target in limited:
-            continue
-        picked = target
-        break
-    if not picked:
-        return None
     path = os.path.join(GEMINI, "task-models.json")
     with _locked(path) as f:
         try:
