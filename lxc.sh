@@ -125,6 +125,8 @@ say() { printf '\n==> %s\n' "$*"; }
 D=/srv/agents/agent-dashboard
 
 say "pacchetti"
+T="apt-daily.timer apt-daily-upgrade.timer"
+systemctl stop $T apt-daily.service apt-daily-upgrade.service 2>/dev/null || true	# at first boot they hold the apt lock
 apt-get -qq update; apt-get -qq -y full-upgrade >/dev/null
 apt-get -qq -y install docker.io docker-buildx docker-compose git nftables curl ca-certificates openssh-client unattended-upgrades python3 >/dev/null
 printf 'APT::Periodic::Update-Package-Lists "1";\nAPT::Periodic::Unattended-Upgrade "1";\n' > /etc/apt/apt.conf.d/20auto-upgrades
@@ -241,6 +243,7 @@ fi
 ./install.sh --no-cosmos
 chown -R agent:agent $D
 rm -f /root/repo.bundle /root/inside.sh
+systemctl start $T
 for _ in $(seq 30); do curl -fs -o /dev/null http://127.0.0.1:8765/ && break; sleep 1; done
 curl -fs -o /dev/null http://127.0.0.1:8765/ || { echo "la pagina non risponde: docker compose -p agentdash logs" >&2; exit 1; }
 INSIDE
