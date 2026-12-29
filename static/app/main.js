@@ -46,7 +46,7 @@ function App(){
   useEffect(()=>{const f=e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="k"){e.preventDefault();setFind(true)}};addEventListener("keydown",f);return()=>removeEventListener("keydown",f)},[]);
   const on=devices.filter(d=>d.present).length,d=jobs.data;
   const badge={compiti:d&&(d.running+d.queued)||0,dispositivi:on};
-  const view={assistente:()=>html`<${Assistant} arg=${arg}/>`,
+  const view={assistente:()=>html`<${Assistant} arg=${arg} devs=${devs}/>`,
     compiti:()=>html`<${Tasks} jobs=${jobs} conf=${conf} arg=${arg} devices=${devices} every=${every} onNew=${()=>setFresh(true)}/>`,
     dispositivi:()=>html`<${Devices} list=${devs} arg=${arg} jobs=${jobs} conf=${conf}/>`,progetti:()=>html`<${Projects} arg=${arg} conf=${conf} jobs=${jobs}/>`,
     modelli:()=>html`<${Models}/>`,impostazioni:()=>html`<${Settings} conf=${conf}/>`}[page];

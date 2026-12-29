@@ -170,6 +170,37 @@ case "$*" in devices*) echo 'List'; echo '%s device usb:1-4 model:X';;
         ds = redev.answer({"op": "list"})["devices"]
         self.assertEqual([(d["id"], d["inferred"]) for d in ds], [(phone, False)])
 
+    def test_change_needs_a_yes(self):
+        put(TMP + "/bin/adb", "#!/bin/sh\ncase \"$*\" in devices*) echo List; echo '%s device usb:1-4 x';; *) echo \"$@\" >> %s/calls; echo fatto %s;; esac\n" % (SERIAL, TMP, SERIAL), 0o755)
+        plug("1-4", 8, "18d1:4ee7", "ff/42/01")
+        redev.tick()
+        i = self.one()["id"]
+        for bad in ("", "dd if=x of=/dev/block/mmcblk0", "dd of=/dev/block/bootdevice/by-name/persist", "mkfs.ext4 /dev/block/mmcblk0p5", "x" * 5000, "cat x > /dev/block/platform/a/by-name/modemst1",
+                    "echo 1 > /dev/block/mmcblk0boot0", "rm -r /efs", "rm /persist/x", "sgdisk -Z /dev/sda", "fastboot flash aboot x", "fastboot oem unlock"):
+            self.assertIn("error", redev.answer({"op": "propose", "id": i, "cmd": bad, "why": ""}), bad[:40])
+        for good in ("setprop persist.sys.x 1", "TZ=UTC date", "rpm -qa", "dd if=/sdcard/boot.img of=/dev/block/mmcblk0p35", "cat /sys/kernel/param"):
+            self.assertIsNone(redev.FORBIDDEN.search(good), good)
+        n = redev.answer({"op": "propose", "id": i, "cmd": "touch /data/x", "why": "prova"})["n"]
+        self.assertIn("error", redev.answer({"op": "propose", "id": i, "cmd": "id", "why": ""}))	# one at a time
+        self.assertEqual(self.one()["pending"]["cmd"], "touch /data/x")
+        self.assertFalse(os.path.exists(TMP + "/calls"))	# nothing ran yet
+        self.assertIn("error", redev.answer({"op": "decide", "id": i, "n": n + 1, "ok": True}))
+        n = redev.answer({"op": "propose", "id": i, "cmd": "touch /data/x", "why": "prova"})["n"]
+        self.assertEqual(redev.answer({"op": "decide", "id": i, "n": n, "ok": True}), {"result": "eseguo"})
+        self.assertIn("error", redev.answer({"op": "decide", "id": i, "n": n, "ok": True}))	# one yes, one run
+        for _ in range(100):
+            w = redev.answer({"op": "device", "id": i})["writes"]
+            if w:
+                break
+            time.sleep(0.02)
+        self.assertEqual((w[0]["ok"], w[0]["code"], w[0]["out"].strip()), (True, 0, "fatto <omesso>"))
+        with open(TMP + "/calls") as f:
+            self.assertEqual(f.read().strip(), "-s usb:1-4 shell touch /data/x")
+        n = redev.answer({"op": "propose", "id": i, "cmd": "rm x", "why": ""})["n"]
+        redev.answer({"op": "decide", "id": i, "n": n, "ok": "sì"})	# only a real true is a yes
+        time.sleep(0.1)
+        self.assertFalse(redev.answer({"op": "device", "id": i})["writes"][0]["ok"])
+
     def test_every_mode(self):
         for usb, iface, state in (("04e8:685d", "02/02/01", "download"), ("04e8:685e", "ff/42/01", "adb"), ("04e8:6860", "06/01/01", "senza-adb"),
                                   ("0e8d:2000", "02/02/01", "bootrom"), ("2207:330c", "ff/06/05", "bootrom"), ("18d1:d002", "02/0d/00", "gadget"),

@@ -13,7 +13,7 @@ function askPin(wrong){
   return asking}
 export async function api(path,body){
   for(;;){
-    const sent=pin,opt={headers:{"X-Pin":encodeURIComponent(sent)===sent?sent:""}};
+    const sent=pin,opt={headers:{"X-Pin":encodeURIComponent(sent)===sent?sent:"","X-Page":"1"}};
     if(body!==undefined){opt.method="POST";opt.body=JSON.stringify(body);opt.headers["Content-Type"]="application/json"}
     let r;try{r=await fetch("/api/"+path,opt)}catch(e){throw new Error("Il server non risponde")}
     const d=await r.json().catch(()=>({error:"Risposta non valida dal server"}));

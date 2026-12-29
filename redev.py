@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""redev: the only process that touches the devices on the USB bench. Read-only.
+"""redev: the only process that touches the devices on the USB bench. It reads by
+itself; a command that can change a phone runs only after the owner's yes.
 
 It runs outside the agents' container, as its own user, and answers one JSON
 request per connection on a unix socket:
@@ -10,8 +11,11 @@ request per connection on a unix socket:
   {"op":"name","id":I,"name":T}       the owner's name for it
   {"op":"join","id":I,"into":J}       I is the same phone as J: one card
   {"op":"private","id":I}             serial, IMEI, MAC in clear: only for the owner's page
+  {"op":"propose","id":I,"cmd":C,"why":W}   Claude asks to run a command on the phone
+  {"op":"decide","id":I,"n":N,"ok":B}       the owner's answer, checked by the dashboard
+The agents have no way here: no socket, no network, no tool.
 A new device is read by itself once, in every state it shows up in.
-There is no free command and no write to a device. Everything that leaves the
+Everything that leaves the
 socket has serials, IMEI and MAC addresses masked: agents may read it and the
 models are external. Raw files stay in DATA/devices (mode 700).
 
@@ -78,7 +82,7 @@ def save(card):
     os.makedirs(d, exist_ok=True)
     tmp = os.path.join(d, "card.json.tmp")
     with open(tmp, "w") as f:
-        json.dump({k: v for k, v in card.items() if k != "busy"}, f, ensure_ascii=False, indent=1)
+        json.dump({k: v for k, v in card.items() if k not in ("busy", "running")}, f, ensure_ascii=False, indent=1)
     os.replace(tmp, os.path.join(d, "card.json"))
 
 
@@ -263,6 +267,58 @@ def steps(c):
     return bus
 
 
+# never, not even with a yes: what a phone does not come back from
+FORBIDDEN = re.compile(r"(?i)(?:by-name/|by-partlabel/|\b(?:flash(?::raw)?|erase|format)\s+(?:--\S+\s+)*)(?:modem\w*|fsg|fsc|persist|aboot|abl|xbl\w*|sbl\w*|tz|rpm|hyp|pmic|efs|"
+                       r"param|bootloader|devinfo|frp|sec|cdt|ddr|gpt)\b|/(?:persist|efs)(?:/|\b(?!\.))|\b(?:sgdisk|gdisk|parted|sfdisk|fdisk)\b"
+                       r"|/dev/(?:block/)?mmcblk\d+(?:boot\d|rpmb)?(?![p\d])|/dev/(?:block/)?sd[a-z]\b|\b(?:oem|flashing)\s+(?:un)?lock|\bmkfs|\bwipefs|\bblkdiscard")
+PROPOSAL_S = 900
+
+
+def propose(c, cmd, why):
+    if not cmd.strip() or len(cmd) > 4000:
+        return {"error": "comando vuoto o troppo lungo"}
+    if FORBIDDEN.search(cmd):
+        return {"error": "vietato: tocca bootloader, partizioni critiche o la tabella delle partizioni"}
+    if c["state"] not in ("adb", "recovery") and not (c["state"] == "gadget" and c.get("ssh") == "ok"):
+        return {"error": "in questo stato non si possono eseguire comandi sul telefono"}
+    if c.get("inferred"):
+        return {"error": "identità del telefono non certa"}
+    old = c.get("pending")
+    if old and time.time() - old["t"] < PROPOSAL_S:
+        return {"error": "c'è già un comando in attesa della conferma"}
+    c["pending"] = {"n": int(time.time() * 1000), "cmd": cmd, "why": why[:600], "t": round(time.time()), "state": c["state"]}
+    save(c)
+    return {"n": c["pending"]["n"]}
+
+
+def decide(c, n, ok):
+    p = c.get("pending")
+    if not p or p["n"] != n or time.time() - p["t"] > PROPOSAL_S:
+        c.pop("pending", None)
+        return {"error": "la richiesta è scaduta"}
+    if ok and (c["state"] != p["state"] or c.get("inferred")):
+        return {"error": "il telefono ha cambiato stato: richiesta annullata"}
+    c.pop("pending")	# one yes, one run
+    c["running"] = p
+    threading.Thread(target=perform, args=(c, p, ok), daemon=True).start()
+    return {"result": "eseguo" if ok else "rifiutato"}
+
+
+def perform(c, p, ok):
+    code, text = None, "rifiutato dal proprietario"
+    try:
+        if ok:
+            host = next((h for h in gadget_host(c) if run(ssh(h, "true"), 8)[0] == 0), "") if c["state"] == "gadget" else ""
+            argv = ["adb", "-s", "usb:" + c["port"], "shell", p["cmd"]] if c["state"] != "gadget" else ssh(host, p["cmd"])
+            code, text = run(argv, 180)
+    finally:
+        with lock:
+            c.pop("running", None)
+            with open(os.path.join(CARDS, c["id"], "writes.jsonl"), "a") as f:
+                f.write(json.dumps({**p, "ok": ok, "code": code, "out": text[-20000:], "end": round(time.time())}, ensure_ascii=False) + "\n")
+            save(c)
+
+
 def start_recon(c):
     c["busy"] = {"label": "Avvio", "n": 0, "of": 0}
     threading.Thread(target=recon, args=(c,), daemon=True).start()
@@ -352,6 +408,9 @@ def public(c):
                                  "net", "inferred", "since", "seen", "first", "read", "busy", "ssh")}
     out["facts"] = {k: c["facts"][k] for k in SECTIONS if k in c["facts"]}
     s, who = c.get("serial", ""), c["facts"].get("Identità", {})
+    p = c.get("pending")
+    out["pending"] = p if p and time.time() - p["t"] < PROPOSAL_S else None
+    out["running"] = bool(c.get("running"))
     out.update(brand=who.get("Marca") or (c.get("maker", "") if c.get("maker") not in ("Google", "Android", "Linux") else ""),
                model=who.get("Modello", ""), codename=who.get("Nome in codice", ""), label=label, hint=hint, readable=readable, present=c["state"] != "assente",
                serial="…" + s[-4:] if len(s) >= 8 else "")
@@ -377,7 +436,8 @@ def answer(q):
                     continue
             hist = [json.loads(x) for x in read(os.path.join(d, "history.jsonl")).splitlines()[-60:]]
             key = read(KEY + ".pub") if c.get("ssh") == "chiave" else ""
-            return {"device": public(c), "key": key, "runs": runs, "history": [
+            done = [json.loads(x) for x in read(os.path.join(d, "writes.jsonl")).splitlines()[-30:]]
+            return {"device": public(c), "key": key, "writes": json.loads(mask(json.dumps(done[::-1], ensure_ascii=False), c)), "runs": runs, "history": [
                 dict(h, label=STATES.get(h["state"], (h["state"],))[0]) for h in reversed(hist)]}
         if op == "file":
             r, n = str(q.get("run", "")), str(q.get("name", ""))
@@ -385,6 +445,10 @@ def answer(q):
                 return {"error": "lettura non valida"}
             p = os.path.join(d, "recon", r, n + ".txt")
             return {"text": mask(read(p), c)[:300000]} if os.path.exists(p) else {"error": "lettura non trovata"}
+        if op == "propose":
+            return propose(c, str(q.get("cmd", "")), str(q.get("why", "")))
+        if op == "decide":
+            return decide(c, q.get("n"), q.get("ok") is True)
         if op == "private":
             return {"private": {**({"Seriale USB": c["serial"]} if c.get("serial") else {}), **c.get("private", {})}}
         if op == "join":

@@ -70,6 +70,13 @@ function Join({d,list,reload}){	// the same phone seen without its serial gets a
   if(!others.length)return null;
   return html`<div class="notice"><${Icon} n="link"/><span>In questo stato il telefono non dice chi è. È uno di questi?</span><${Select} aria-label="Telefono" value=${v} options=${[["","Scegli…"],...others.map(x=>[x.id,nameOf(x)])]} onChange=${setV}/><${Btn} disabled=${!v} onClick=${async()=>{if(await act(()=>api("device/join",{id:d.id,into:v}),"Schede unite")){reload();go("dispositivi",v)}}}>Unisci<//></div>`}
 
+/* Claude asks, the owner decides: the exact command, on which phone, what it changes */
+export function Pending({devices,reload}){
+  const [busy,setBusy]=useState(false),answer=async(d,ok)=>{setBusy(true);await act(()=>api("device/decide",{id:d.id,n:d.pending.n,ok}),ok?"Comando confermato":"Comando rifiutato");setBusy(false);reload()};
+  return devices.filter(d=>d.pending||d.running).map(d=>d.running?html`<div class="notice" key=${d.id}><span class="spin"></span><span>Eseguo il comando su ${nameOf(d)}…</span></div>`
+    :html`<section class="card ask" key=${d.id} role="alertdialog" aria-label="Conferma un comando"><header><${Icon} n="warning"/><h2>Claude chiede di modificare ${nameOf(d)}</h2></header><p>${d.pending.why}</p><pre>${d.pending.cmd}</pre>
+      <footer><small>Vale una volta sola, per 15 minuti.</small><${Btn} disabled=${busy} onClick=${()=>answer(d,false)}>Rifiuta<//><${Btn} kind="danger" disabled=${busy} onClick=${()=>answer(d,true)}>Conferma ed esegui<//></footer></section>`)}
+
 function KeyNotice({pub}){
   const copy=()=>navigator.clipboard?navigator.clipboard.writeText(pub).then(()=>toast("Chiave copiata")):toast("Selezionala e copiala a mano: la copia automatica richiede HTTPS",true);
   return html`<div class="notice keybox"><${Icon} n="lock"/><div><b>Per leggere tutto serve il tuo permesso sul telefono</b><p>È avviato con Linux e accetta solo chiavi autorizzate. Aggiungi questa riga a <code>/root/.ssh/authorized_keys</code> del telefono, poi premi «Leggi tutto».</p><code class="pubkey">${pub}</code></div><${Btn} icon="copy" onClick=${copy}>Copia<//></div>`}
@@ -78,7 +85,7 @@ function Detail({id,list,jobs,conf}){
   const p=usePoll("device/"+encodeURIComponent(id),2500),[tab,setTab]=useState("facts"),[gen,setGen]=useState(false),[fresh,setFresh]=useState(false);
   const g=p.data?.gen;
   useEffect(()=>{if(g&&g.state!=="lavora"&&g.tasks?.length){jobs.reload();setTab("tasks")}},[g?.state]);
-  return html`<section class="device"><${Loaded} p=${p} n=${4} h=${90}>${({device:d,runs,history,key:pub})=>{
+  return html`<section class="device"><${Loaded} p=${p} n=${4} h=${90}>${({device:d,runs,history,key:pub,writes=[]})=>{
     const reload=()=>{p.reload();list.reload()},read=()=>act(()=>api("device/recon",{id:d.id}),"Lettura avviata").then(p.reload),k=kind(d),work=g?.state==="lavora";
     const mode=["non-autorizzato","adb-offline","senza-adb"].includes(d.state)?"adb":d.state,mine=(jobs.data?.jobs||[]).filter(j=>j.device===d.id).length;
     return html`<header class="device__head"><${Pic} d=${d} big/><div><${Name} d=${d} reload=${reload}/>
@@ -91,8 +98,9 @@ function Detail({id,list,jobs,conf}){
       ${g?.state==="errore"&&html`<${Problem} text=${"Compiti non generati: "+g.text} retry=${()=>setGen(true)}/>`}
       ${d.present&&(!d.readable||d.state==="senza-adb"||d.state==="bootrom")&&html`<${Problem} text=${d.hint}/>`}${d.state==="crash"&&html`<${Problem} text="Il telefono è andato in crash. Per farlo ripartire tieni premuto il tasto di accensione."/>`}
       ${pub&&d.present&&html`<${KeyNotice} pub=${pub}/>`}${d.inferred&&html`<${Join} d=${d} list=${list.data?.devices||[]} reload=${reload}/>`}
-      <${Tabs} label="Sezioni del telefono" value=${tab} onChange=${setTab} tabs=${[["facts","Scheda"],["tasks","Compiti",mine],["reads","Letture",runs[0]?.files.length||0],["time","Cronologia"]]}/>
+      <${Tabs} label="Sezioni del telefono" value=${tab} onChange=${setTab} tabs=${[["facts","Scheda"],["tasks","Compiti",mine],["reads","Letture",runs[0]?.files.length||0],["writes","Modifiche",writes.length],["time","Cronologia"]]}/>
       <div class="proj__body" role="tabpanel">${tab==="facts"?html`<${Facts} d=${d}/>`:tab==="tasks"?html`${mine>0&&html`<div class="tools tools--end"><${Btn} icon="add" onClick=${()=>setFresh(true)}>Nuovo compito<//></div>`}<${Jobs} d=${d} jobs=${jobs} busy=${work} onGen=${()=>setGen(true)} onNew=${()=>setFresh(true)}/>`
+        :tab==="writes"?(writes.length?writes.map(w=>html`<details class="group run" key=${w.n}><summary><${Icon} n=${!w.ok?"close":w.code===0?"check":"warning"}/><b>${w.why.slice(0,90)||w.cmd.slice(0,90)}</b><small>${w.ok?(w.code===0?"eseguito":"errore "+w.code):"rifiutato"} · ${when(w.t)}</small></summary><pre class="log">${"$ "+w.cmd+"\n\n"+w.out}</pre></details>`):html`<${Empty} icon="lock" title="Nessuna modifica">Gli agenti non possono toccare i telefoni. Solo Claude può chiederlo, e parte se confermi tu.<//>`)
         :tab==="reads"?html`<${Readings} id=${d.id} runs=${runs}/>`:html`<ol class="time">${history.map((h,i)=>html`<li key=${h.t+h.state} class=${cx(BAD.includes(h.state)&&"alarm",i===0&&"on")}><i></i><b>${h.label}</b><span class="muted">presa ${h.port}</span><time>${when(h.t)}</time></li>`)}</ol>`}</div>
       ${gen&&html`<${Generate} d=${d} onClose=${()=>setGen(false)} reload=${p.reload}/>`}
       ${fresh&&html`<${NewTask} conf=${conf.data} device=${d.id} devices=${list.data?.devices||[]} onClose=${()=>setFresh(false)} onDone=${n=>{jobs.reload();go("compiti",n)}}/>`}`}}<//></section>`}
@@ -107,7 +115,8 @@ function Add({list,onClose}){	// nothing to fill in: it follows what the server 
 
 export function Devices({list,arg,jobs,conf}){
   const ds=list.data?.devices||[],id=ds.some(d=>d.id===arg)?arg:"",shown=id||(innerWidth>768?ds[0]?.id:""),[add,setAdd]=useState(false);
-  return html`<div class=${cx("devices",id&&"devices--open")}><header class="top"><a class="btn btn--icon btn--flat back" data-icon="back" href="#/dispositivi" aria-label="Torna ai telefoni"></a><h1>Telefoni</h1><${Pill} icon="lock" title="Da questa pagina nessun comando scrive sui telefoni">Sola lettura<//><${Btn} icon="add" onClick=${()=>setAdd(true)}>Aggiungi<//></header>
+  return html`<div class=${cx("devices",id&&"devices--open")}><header class="top"><a class="btn btn--icon btn--flat back" data-icon="back" href="#/dispositivi" aria-label="Torna ai telefoni"></a><h1>Telefoni</h1><${Pill} icon="lock" title="Gli agenti non toccano i telefoni. Claude può chiedere una modifica: parte solo se la confermi">Protetti<//><${Btn} icon="add" onClick=${()=>setAdd(true)}>Aggiungi<//></header>
+    <${Pending} devices=${ds} reload=${list.reload}/>
     <${Loaded} p=${list} n=${2} h=${72}>${d=>d.error?html`<${Problem} text=${d.error} retry=${list.reload}/>`:!ds.length?html`<${Empty} icon="usb" title="Nessun telefono collegato">Collegane uno alle prese USB del server: compare qui da solo.<//>`
       :html`<div class="bench"><ul class="bench__list">${ds.map(x=>html`<${Card} key=${x.id} d=${x} on=${x.id===shown}/>`)}</ul>${shown&&html`<${Detail} key=${shown} id=${shown} list=${list} jobs=${jobs} conf=${conf}/>`}</div>`}<//>
     ${add&&html`<${Add} list=${list} onClose=${()=>setAdd(false)}/>`}</div>`}

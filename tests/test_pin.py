@@ -79,6 +79,23 @@ class Pin(unittest.TestCase):
         self.assertEqual([g["op"] for g in got], ["list", "recon"])
         s.close()
 
+    def test_who_may_change_a_phone(self):
+        import http.client
+        import assistant
+        dashboard.redev = lambda **q: {"n": 1}
+
+        def code(path, src, **h):
+            c = http.client.HTTPConnection("127.0.0.1", self.srv.server_port, timeout=10, source_address=(src, 0))
+            c.request("POST", "/api/device/" + path, body="{}", headers=h)
+            return c.getresponse().status
+        me = {"X-Pin": "finto-123"}
+        self.assertEqual(code("propose", "127.0.0.1"), 403)	# any local process
+        self.assertEqual(code("propose", "127.0.0.1", **{"X-Claude": assistant.TOKEN}), 200)
+        self.assertEqual(code("propose", "127.0.0.2", **me), 200)
+        self.assertEqual(code("decide", "127.0.0.1", **{"X-Claude": assistant.TOKEN}), 403)	# Claude cannot say yes to itself
+        self.assertEqual(code("decide", "127.0.0.2", **me), 403)	# nor from the owner's computer, with the PIN alone
+        self.assertEqual(code("decide", "127.0.0.2", **me, **{"X-Page": "1"}), 200)
+
     def test_settings_are_saved(self):
         for src, allowed in (("127.0.0.2", False), ("127.0.0.1", True)):	# this switch only from the server itself
             self.assertEqual(self.ask("POST", "/api/settings", "finto-123", src, '{"title":"Prova","claude_send_enabled":true}'), 200)

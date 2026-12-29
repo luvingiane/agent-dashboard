@@ -1610,6 +1610,16 @@ class H(BaseHTTPRequestHandler):
                     else assistant.login_start() if op == "login" else assistant.login_code(text("code").strip()) if op == "code" \
                     else (assistant.login_stop(), {"result": "annullato"})[1] if op == "cancel" else {"error": "operazione sconosciuta"}
                 return self.js(409 if "error" in d else 200, d)
+            if self.path == "/api/device/propose":	# only Claude: the Assistant's key, or the owner's PIN (Claude on his computer)
+                if not (assistant.TOKEN == self.headers.get("X-Claude", "") or PIN and self.headers.get("X-Pin", "") == PIN):
+                    return self.js(403, {"error": "solo Claude può chiedere di scrivere su un telefono"})
+                d = redev(op="propose", id=str(body.get("id", "")), cmd=str(body.get("cmd", "")), why=str(body.get("why", "")))
+                return self.js(409 if "error" in d else 200, d)
+            if self.path == "/api/device/decide":	# only the owner, from the page: the PIN is asked here even to local processes
+                if not PIN or self.headers.get("X-Pin", "") != PIN or self.headers.get("X-Page", "") != "1":
+                    return self.js(403, {"error": "la conferma si dà dalla pagina"})
+                d = redev(op="decide", id=str(body.get("id", "")), n=body.get("n"), ok=body.get("ok") is True)
+                return self.js(409 if "error" in d else 200, d)
             if self.path == "/api/device/generate":
                 i = str(body.get("id", ""))
                 if (phones.gen.get(i) or {}).get("state") == "lavora":

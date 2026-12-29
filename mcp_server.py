@@ -6,12 +6,13 @@
 Environment: DASH_URL (default http://127.0.0.1:8765, which asks no PIN on the
 server itself), DASH_PIN_FILE (file with the PIN, mode 600; never on the command
 line), DASH_CA (certificate bundle, for a private one).
-Nothing here deletes a task or writes to a phone.
+Nothing here deletes a task. A command on a phone waits for the owner's yes in the page.
 """
 import json
 import os
 import ssl
 import sys
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -26,7 +27,7 @@ def api(path, body=None, timeout=60):
         with open(os.path.expanduser(os.environ["DASH_PIN_FILE"])) as f:
             pin = f.read().strip()
     req = urllib.request.Request(URL + "/api/" + path, data=None if body is None else json.dumps(body).encode(),
-                                 headers={"X-Pin": pin, "Content-Type": "application/json"})
+                                 headers={"X-Pin": pin, "X-Claude": os.environ.get("DASH_CLAUDE", ""), "Content-Type": "application/json"})
     ctx = ssl.create_default_context(cafile=os.path.expanduser(os.environ["DASH_CA"])) if os.environ.get("DASH_CA") else None
     try:
         with urllib.request.urlopen(req, timeout=timeout, context=ctx) as r:
@@ -112,6 +113,20 @@ def t_read_phone(phone, reading=""):
     raise RuntimeError("lettura non disponibile")
 
 
+def t_run_on_phone(phone, command, why):
+    pid = phone_id(phone)
+    n = api("device/propose", {"id": pid, "cmd": command, "why": why})["n"]
+    for _ in range(200):
+        time.sleep(3)
+        d = api("device/" + pid)
+        w = next((w for w in d.get("writes", []) if w["n"] == n), None)
+        if w:
+            return "Il proprietario ha rifiutato." if not w["ok"] else "Eseguito, codice %s\n%s" % (w["code"], cut(w["out"] or "(nessun testo)"))
+        if not d["device"].get("pending") and not d["device"].get("running"):
+            return "La richiesta è scaduta senza risposta."
+    return "Ancora in attesa della conferma del proprietario: chiedigli di guardare la pagina del telefono."
+
+
 S, N = {"type": "string"}, {"type": "integer"}
 PHONE = {"type": "string", "description": "id del telefono o parte del nome"}
 TOOLS = {	# name: (function, description, properties, required, read only)
@@ -132,6 +147,9 @@ TOOLS = {	# name: (function, description, properties, required, read only)
                    {"phone": PHONE, "reading": S}, ["phone"], True),
     "refresh_phone": (lambda phone: "lettura avviata" if api("device/recon", {"id": phone_id(phone)}) else "",
                       "Rilegge tutto da un telefono collegato. Sola lettura.", {"phone": PHONE}, ["phone"], False),
+    "run_on_phone": (t_run_on_phone, "Propone un comando di shell da eseguire su un telefono (può modificarlo). Parte solo se il proprietario conferma nella pagina. "
+                     "Un'azione per volta; in `why` scrivi cosa cambia e come si torna indietro.",
+                     {"phone": PHONE, "command": S, "why": S}, ["phone", "command", "why"], False),
     "generate_tasks": (lambda phone, goal="", max=8: "generazione avviata: " + api("device/generate", {"id": phone_id(phone), "goal": goal, "max": max})["text"],
                        "Fa scomporre all'IA il lavoro su un telefono in compiti, un componente alla volta, e li avvia.",
                        {"phone": PHONE, "goal": S, "max": N}, ["phone"], False),
@@ -148,7 +166,7 @@ def answer(m):
         return {}
     if method == "tools/list":
         return {"tools": [{"name": n, "description": d, "inputSchema": {"type": "object", "properties": pr, "required": rq},
-                           "annotations": {"readOnlyHint": ro, "destructiveHint": False}} for n, (_, d, pr, rq, ro) in TOOLS.items()]}
+                           "annotations": {"readOnlyHint": ro, "destructiveHint": n == "run_on_phone"}} for n, (_, d, pr, rq, ro) in TOOLS.items()]}
     if method == "tools/call":
         try:
             fn, _, props, _, _ = TOOLS[p.get("name")]
