@@ -331,28 +331,65 @@ def builds(c):
     return out
 
 
-def boot(c, name):
-    """Boots an image from RAM: nothing is written, a restart brings the installed system back."""
-    b = next((b for b in builds(c) if b["name"] == name and b["valid"]), None)
-    if not b:
+REBOOTS = {	# where it can go from each state: fixed commands, no AI needed
+    "adb": {"sistema": "", "fastboot": "bootloader", "recovery": "recovery", "download": "download"},
+    "fastboot": {"sistema": "continue", "fastboot": "reboot-bootloader"},
+    "gadget": {"sistema": "reboot", "fastboot": "reboot bootloader"}}
+REBOOTS["recovery"] = REBOOTS["adb"]
+
+
+def targets(c):
+    if c.get("inferred") or c["state"] == "gadget" and c.get("ssh") != "ok":
+        return []
+    samsung = "samsung" in (c.get("maker", "") + c["facts"].get("Identità", {}).get("Marca", "")).lower() or c.get("usb", "").startswith("04e8:")
+    return [t for t in REBOOTS.get(c["state"], {}) if (t != "download" or samsung) and (t != "fastboot" or not samsung)]
+
+
+def send_to(c, to):
+    how, at = REBOOTS[c["state"]][to], "usb:" + c["port"]
+    if c["state"] == "fastboot":
+        return run(["fastboot", "-s", at, how], 20)
+    if c["state"] == "gadget":
+        host = next((h for h in gadget_host(c) if run(ssh(h, "true"), 8)[0] == 0), "")
+        code, text = run(ssh(host, how), 15)
+        return (0 if code in (0, 124, 255) and host else code or 1), text	# the connection drops while it goes down
+    return run(["adb", "-s", at, "reboot", *([how] if how else [])], 20)
+
+
+def go_to(c, to, build=""):
+    """Restarts the phone somewhere; with a build, waits for fastboot and boots it from RAM. Nothing is written:
+    a restart brings the installed system back."""
+    b = next((b for b in builds(c) if b["name"] == build and b["valid"]), None) if build else None
+    if build and not b:
         return {"error": "build non trovata o non valida"}
-    if c["state"] != "fastboot" or c.get("inferred"):
-        return {"error": "serve il telefono in fastboot, riconosciuto con certezza"}
     if c.get("busy") or c.get("running"):
         return {"error": "il telefono è occupato"}
-    c["running"] = p = {"n": int(time.time() * 1000), "cmd": "fastboot boot " + name, "why": "Avvio dalla RAM di " + name, "t": round(time.time()), "state": "fastboot"}
+    if not (build and c["state"] == "fastboot" and not c.get("inferred")) and to not in targets(c):
+        return {"error": "da questo stato non si può: usa i tasti del telefono"}
+    what = "Avvio dalla RAM di " + build if build else "Riavvio: " + to
+    c["running"] = p = {"n": int(time.time() * 1000), "cmd": what, "why": what, "t": round(time.time()), "state": c["state"]}
 
     def go():
         code, text = None, "errore"
         try:
-            code, text = run(["fastboot", "-s", "usb:" + c["port"], "boot", os.path.join(DATA, "builds", c["id"], name)], 120)
+            if not build or c["state"] != "fastboot":
+                code, text = send_to(c, to)
+            if build and not code:
+                end = time.time() + 90
+                while c["state"] != "fastboot" or c.get("inferred"):
+                    if time.time() > end:
+                        code, text = 1, "il telefono non è arrivato in fastboot entro 90 secondi"
+                        break
+                    time.sleep(1)
+                else:
+                    code, text = run(["fastboot", "-s", "usb:" + c["port"], "boot", os.path.join(DATA, "builds", c["id"], build)], 120)
         finally:
             with lock:
                 c.pop("running", None)
                 with open(os.path.join(CARDS, c["id"], "writes.jsonl"), "a") as f:
                     f.write(json.dumps({**p, "ok": True, "code": code, "out": text[-4000:], "end": round(time.time())}, ensure_ascii=False) + "\n")
     threading.Thread(target=go, daemon=True).start()
-    return {"result": "avvio in corso"}
+    return {"result": "in corso"}
 
 
 def start_recon(c):
@@ -451,7 +488,8 @@ def public(c):
     s, who = c.get("serial", ""), c["facts"].get("Identità", {})
     p = c.get("pending")
     out["pending"] = p if p and time.time() - p["t"] < PROPOSAL_S else None
-    out["running"] = bool(c.get("running"))
+    out["running"] = (c.get("running") or {}).get("why", "")
+    out["targets"] = targets(c)
     out.update(brand=who.get("Marca") or (c.get("maker", "") if c.get("maker") not in ("Google", "Android", "Linux") else ""),
                model=who.get("Modello", ""), codename=who.get("Nome in codice", ""), label=label, hint=hint, readable=readable, present=c["state"] != "assente",
                serial="…" + s[-4:] if len(s) >= 8 else "")
@@ -491,7 +529,9 @@ def answer(q):
         if op == "decide":
             return decide(c, q.get("n"), q.get("ok") is True)
         if op == "boot":
-            return boot(c, str(q.get("name", "")))
+            return go_to(c, "fastboot", str(q.get("name", "")) or "-")
+        if op == "reboot":
+            return go_to(c, str(q.get("name", "")))
         if op == "private":
             return {"private": {**({"Seriale USB": c["serial"]} if c.get("serial") else {}), **c.get("private", {})}}
         if op == "join":

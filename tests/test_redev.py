@@ -231,6 +231,32 @@ case "$*" in devices*) echo 'List'; echo '%s device usb:1-4 model:X';;
         with open(TMP + "/calls") as f:
             self.assertRegex(f.read(), r"-s usb:1-4 boot \S+/ok\.img")
 
+    def test_reboot_and_boot_chain(self):
+        plug("1-4", 8, "18d1:4ee7", "ff/42/01")
+        put(TMP + "/bin/adb", "#!/bin/sh\ncase \"$*\" in devices*) echo List; echo '%s device usb:1-4 x';; *) echo \"adb $@\" >> %s/calls;; esac\n" % (SERIAL, TMP), 0o755)
+        redev.tick()
+        i = self.one()["id"]
+        self.assertEqual(self.one()["targets"], ["sistema", "fastboot", "recovery"])
+        self.assertIn("error", redev.answer({"op": "reboot", "id": i, "name": "download"}))
+        self.assertIn("error", redev.answer({"op": "reboot", "id": i, "name": "; id"}))
+        put(TMP + "/data/builds/%s/ok.img" % i, "ANDROID!" + "\0" * 700)
+        self.assertIn("result", redev.answer({"op": "boot", "id": i, "name": "ok.img"}))
+        self.assertIn("error", redev.answer({"op": "reboot", "id": i, "name": "sistema"}))	# one thing at a time
+        unplug("1-4")
+        redev.tick()
+        plug("1-4", 9, "18d1:d00d", "ff/42/03")
+        redev.tick()
+        for _ in range(150):
+            w = redev.answer({"op": "device", "id": i})["writes"]
+            if w:
+                break
+            time.sleep(0.02)
+        self.assertEqual(w[0]["code"], 0)
+        with open(TMP + "/calls") as f:
+            calls = f.read().splitlines()
+        self.assertEqual(calls[0], "adb -s usb:1-4 reboot bootloader")
+        self.assertRegex(calls[1], r"-s usb:1-4 boot \S+/ok\.img")
+
     def test_every_mode(self):
         for usb, iface, state in (("04e8:685d", "02/02/01", "download"), ("04e8:685e", "ff/42/01", "adb"), ("04e8:6860", "06/01/01", "senza-adb"),
                                   ("0e8d:2000", "02/02/01", "bootrom"), ("2207:330c", "ff/06/05", "bootrom"), ("18d1:d002", "02/0d/00", "gadget"),

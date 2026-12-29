@@ -78,11 +78,17 @@ function Drivers({d,jobs,busy,reload}){
     <ul class="group drv">${ds.filter(x=>!f||x.state===f).sort((a,b)=>["manca","parziale","attivo"].indexOf(a.state)-["manca","parziale","attivo"].indexOf(b.state)).map(x=>{const s=DST[x.state],on=mine.find(j=>j.category===x.key||j.title.toLowerCase().includes(x.name.toLowerCase()));
       return html`<li key=${x.key}><div><b>${x.name}</b><small>${x.why}</small></div><${Pill} kind=${s[0]} icon=${s[1]}>${s[2]}<//>${on?html`<a class="btn" href=${"#/compiti/"+on.num}>Compito ${on.num}</a>`:html`<${Btn} icon="think" disabled=${busy} onClick=${()=>gen(x)}>Genera compito<//>`}</li>`})}</ul>
     <p class="muted">«Attivo» vuol dire che il driver è agganciato e il sistema lo vede. Se funziona bene lo può dire solo chi ha il telefono in mano.</p>`}
+const GO={sistema:["play","Sistema"],fastboot:["terminal","Fastboot"],recovery:["refresh","Recovery"],download:["download","Download"]};
+function Power({d,reload}){	// plain commands: no AI, no tokens
+  if(!d.targets?.length)return null;
+  const goTo=async t=>{if(await confirmIt({title:`Riavviare in ${GO[t][1]}?`,text:`${nameOf(d)} si riavvia subito. Quello che è aperto e non salvato si perde.`,yes:"Riavvia"}))await act(()=>api("device/reboot",{id:d.id,name:t}),"Riavvio in corso").then(reload)};
+  return html`<div class="power" role="group" aria-label="Riavvia in"><span>Riavvia in</span>${d.targets.map(t=>html`<${Btn} key=${t} icon=${GO[t][0]} disabled=${!!d.running||!!d.busy} onClick=${()=>goTo(t)}>${GO[t][1]}<//>`)}</div>`}
 function Builds({d,list,reload}){
-  const boot=async b=>{if(await confirmIt({title:"Avviare questa build?",text:`${b.name} parte dalla RAM di ${nameOf(d)}. Non viene installata: al riavvio torna il sistema di prima.`,yes:"Avvia"}))await act(()=>api("device/boot",{id:d.id,name:b.name}),"Avvio in corso").then(reload)};
+  const boot=async b=>{if(await confirmIt({title:"Avviare questa build?",text:`${nameOf(d)} ${d.state==="fastboot"?"avvia":"si riavvia in fastboot e poi avvia"} ${b.name} dalla RAM. Non viene installata: al riavvio torna il sistema di prima.`,yes:"Avvia"}))await act(()=>api("device/boot",{id:d.id,name:b.name}),"Avvio in corso").then(reload)};
   if(!list.length)return html`<${Empty} icon="download" title="Nessuna build per questo telefono">Le immagini di avvio compaiono qui quando vengono preparate sul server.<//>`;
-  return html`${d.state!=="fastboot"&&html`<div class="notice"><${Icon} n="info"/><span>Per avviarne una metti il telefono in fastboot. Puoi chiederlo a Claude nell'Assistente.</span></div>`}
-    <ul class="group drv">${list.map(b=>html`<li key=${b.name}><div><b>${b.name}</b><small>${b.note||"Nessuna nota"}</small><small>${(b.size/1e6).toFixed(1)} MB · ${when(b.t)}</small>${b.cmdline&&html`<details><summary>Riga di avvio</summary><code>${b.cmdline}</code></details>`}</div>${!b.valid&&html`<${Pill} kind="danger">Non valida<//>`}<${Btn} icon="play" disabled=${!b.valid||d.state!=="fastboot"||d.running} onClick=${()=>boot(b)}>Avvia dalla RAM<//></li>`)}</ul>`}
+  const can=(d.state==="fastboot"&&!d.inferred)||d.targets?.includes("fastboot");
+  return html`${!can&&html`<div class="notice"><${Icon} n="info"/><span>${d.present?"Da questo stato non posso portarlo in fastboot: usa i tasti del telefono.":"Collega il telefono per avviarne una."}</span></div>`}
+    <ul class="group drv">${list.map(b=>html`<li key=${b.name}><div><b>${b.name}</b><small>${b.note||"Nessuna nota"}</small><small>${(b.size/1e6).toFixed(1)} MB · ${when(b.t)}</small>${b.cmdline&&html`<details><summary>Riga di avvio</summary><code>${b.cmdline}</code></details>`}</div>${!b.valid&&html`<${Pill} kind="danger">Non valida<//>`}<${Btn} icon="play" disabled=${!b.valid||!can||!!d.running} onClick=${()=>boot(b)}>Avvia dalla RAM<//></li>`)}</ul>`}
 
 function Generate({d,onClose,reload}){
   const [goal,setGoal]=useState(GOAL),[max,setMax]=useState(8);
@@ -102,7 +108,7 @@ function Join({d,list,reload}){	// the same phone seen without its serial gets a
 /* Claude asks, the owner decides: the exact command, on which phone, what it changes */
 export function Pending({devices,reload}){
   const [busy,setBusy]=useState(false),answer=async(d,ok)=>{setBusy(true);await act(()=>api("device/decide",{id:d.id,n:d.pending.n,ok}),ok?"Comando confermato":"Comando rifiutato");setBusy(false);reload()};
-  return devices.filter(d=>d.pending||d.running).map(d=>d.running?html`<div class="notice" key=${d.id}><span class="spin"></span><span>Eseguo il comando su ${nameOf(d)}…</span></div>`
+  return devices.filter(d=>d.pending||d.running).map(d=>d.running?html`<div class="notice" key=${d.id}><span class="spin"></span><span>${nameOf(d)}: ${d.running}…</span></div>`
     :html`<section class="card ask" key=${d.id} role="alertdialog" aria-label="Conferma un comando"><header><${Icon} n="warning"/><h2>Claude chiede di modificare ${nameOf(d)}</h2></header><p>${d.pending.why}</p><pre>${d.pending.cmd}</pre>
       <footer><small>Vale una volta sola, per 15 minuti.</small><${Btn} disabled=${busy} onClick=${()=>answer(d,false)}>Rifiuta<//><${Btn} kind="danger" disabled=${busy} onClick=${()=>answer(d,true)}>Conferma ed esegui<//></footer></section>`)}
 
@@ -122,6 +128,7 @@ function Detail({id,list,jobs,conf}){
         <p><i class=${"dot dot--"+({ok:"done",bad:"stop",warn:"wait",off:"off"}[k])}></i>${d.present?d.label:"Scollegato"}<span>${d.present?"da "+(ago(d.since).replace(" fa","")||"poco").replace("adesso","pochi secondi"):ago(d.since)}</span>${d.inferred&&html`<${Pill} kind="warning" title="In questo stato il telefono non dice chi è: lo deduco dalla presa e dal momento del distacco">Identità dedotta<//>`}</p></div>
         <div class="device__do"><${Btn} icon="search" disabled=${!d.readable||!!d.busy} onClick=${read}>${d.busy?"Leggo…":"Leggi tutto"}<//><${Btn} kind="primary" icon="think" disabled=${work||!!d.busy} onClick=${()=>setGen(true)}>${work?"Genero…":"Genera compiti"}<//></div></header>
       <ol class="modes" aria-label="Stato del telefono">${MODES.map(([m,t])=>html`<li key=${m} class=${cx(m===mode&&d.present&&"on",BAD.includes(m)&&"alarm")} aria-current=${m===mode&&d.present?"step":undefined}><i></i>${t}</li>`)}</ol>
+      <${Power} d=${d} reload=${reload}/>
       ${d.busy&&html`<div class="progress" role="status"><span><b>${d.busy.label}</b>${d.busy.of>0&&html`<small>${d.busy.n} di ${d.busy.of}</small>`}</span><i style=${{width:d.busy.of?100*d.busy.n/d.busy.of+"%":"4%"}}></i></div>`}
       ${work&&html`<div class="progress" role="status"><span><b>${g.text}</b><small>${g.tasks.length?g.tasks.length+" creati":"può richiedere qualche minuto"}</small></span></div>`}
       ${g?.state==="errore"&&html`<${Problem} text=${"Compiti non generati: "+g.text} retry=${()=>setGen(true)}/>`}
