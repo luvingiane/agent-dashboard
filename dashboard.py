@@ -40,6 +40,7 @@ import signal
 import socket
 import urllib.request
 
+import assistant
 import phones
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
@@ -1418,6 +1419,11 @@ class H(BaseHTTPRequestHandler):
                 return self.send(404, "not found")
         if path.startswith("/api/") and not self.pin_ok():
             return self.js(403, {"error": "pin"})
+        if path == "/api/assistant":
+            return self.js(200, assistant.status())
+        m = re.fullmatch(r"/api/assistant/([0-9a-f-]{36})", path)
+        if m:
+            return self.js(200, assistant.read_chat(m.group(1)))
         if path == "/api/devices":
             d = redev(op="list")
             for x in d.get("devices", []):
@@ -1597,6 +1603,12 @@ class H(BaseHTTPRequestHandler):
                 if self.path == "/api/device/join" and "error" not in d:	# its tasks follow it
                     m = read_json(TASK_DEVICES, {})
                     write_json(TASK_DEVICES, {n: body["into"] if x == body["id"] else x for n, x in m.items()})
+                return self.js(409 if "error" in d else 200, d)
+            if self.path.startswith("/api/assistant/"):
+                op, text = self.path[len("/api/assistant/"):], lambda k: str(body.get(k, ""))
+                d = assistant.send(text("chat"), text("text"), text("model")) if op == "send" else assistant.stop(text("chat")) if op == "stop" \
+                    else assistant.login_start() if op == "login" else assistant.login_code(text("code").strip()) if op == "code" \
+                    else (assistant.login_stop(), {"result": "annullato"})[1] if op == "cancel" else {"error": "operazione sconosciuta"}
                 return self.js(409 if "error" in d else 200, d)
             if self.path == "/api/device/generate":
                 i = str(body.get("id", ""))

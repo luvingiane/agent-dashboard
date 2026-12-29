@@ -29,6 +29,7 @@ services:
       - ssh_key
     volumes:
       - agent-data:/data
+      - claude-home:/home/agent/.claude
       # USB bench: the socket of redev.py, which runs on the host (see DEPLOY.md)
       # - /srv/redev/run:/run/redev
       - ${AGENT_REPOS_DIR:-./workspace}:/workspace
@@ -50,4 +51,5 @@ secrets:
   ssh_key:
     file: ${AGENT_SSH_KEY_FILE:-./secrets/ssh_key}
 volumes:
+  claude-home:
   agent-data:

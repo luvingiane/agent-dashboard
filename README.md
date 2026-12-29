@@ -14,6 +14,8 @@ queue of Markdown tasks, keep them honest, and watch them work from a browser.
   reports, and a box to send a correction or create a new task.
 - `redev.py`: optional, the only process that touches phones on a USB bench: state,
   card and read-only readings, shown in the page. Agents never see the USB devices.
+- `mcp_server.py` and `skills/agent-dashboard`: let Claude Code (here or on another computer) see
+  tasks and phones and give work to the agents. The Assistant page uses them too.
 - `keyring/`: one place for API keys (`~/.config/agent-keys/keys.json`, mode 600).
 
 ## What keeps the agents honest

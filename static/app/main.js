@@ -3,10 +3,11 @@ import {html,render,useState,useEffect,useRef,useMemo,usePoll,useRoute,useFocus,
 import {Tasks,NewTask} from "./tasks.js";
 import {Devices,nameOf} from "./devices.js";
 import {Projects} from "./projects.js";
+import {Assistant} from "./assistant.js";
 import {Models} from "./models.js";
 import {Settings} from "./settings.js";
 
-const PAGES=[["compiti","Compiti","tasks"],["dispositivi","Telefoni","phone"],["progetti","Progetti","folder"],["modelli","Modelli","chart"],["impostazioni","Impostazioni","settings"]];
+const PAGES=[["assistente","Assistente","chat"],["compiti","Compiti","tasks"],["dispositivi","Telefoni","phone"],["progetti","Progetti","folder"],["modelli","Modelli","chart"],["impostazioni","Impostazioni","settings"]];
 
 function PinScreen(){
   const [q,setQ]=useState(null),[v,setV]=useState(""),field=useFocus(q);
@@ -45,7 +46,8 @@ function App(){
   useEffect(()=>{const f=e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="k"){e.preventDefault();setFind(true)}};addEventListener("keydown",f);return()=>removeEventListener("keydown",f)},[]);
   const on=devices.filter(d=>d.present).length,d=jobs.data;
   const badge={compiti:d&&(d.running+d.queued)||0,dispositivi:on};
-  const view={compiti:()=>html`<${Tasks} jobs=${jobs} conf=${conf} arg=${arg} devices=${devices} every=${every} onNew=${()=>setFresh(true)}/>`,
+  const view={assistente:()=>html`<${Assistant} arg=${arg}/>`,
+    compiti:()=>html`<${Tasks} jobs=${jobs} conf=${conf} arg=${arg} devices=${devices} every=${every} onNew=${()=>setFresh(true)}/>`,
     dispositivi:()=>html`<${Devices} list=${devs} arg=${arg} jobs=${jobs} conf=${conf}/>`,progetti:()=>html`<${Projects} arg=${arg} conf=${conf} jobs=${jobs}/>`,
     modelli:()=>html`<${Models}/>`,impostazioni:()=>html`<${Settings} conf=${conf}/>`}[page];
   return html`<div class="shell">
