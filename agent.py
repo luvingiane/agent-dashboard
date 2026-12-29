@@ -332,7 +332,7 @@ Rules:
 - Follow the work contract in the task message; the report goes in {out}/report.md with its sections.
 - End: report written, then a 3-line summary without tools."""
 
-def compact(messages, keep=2, short=200):
+def compact(messages, keep=4, short=200):
     """Keep the last `keep` tool results whole; shorten older ones (small requests
     for low TPM limits). Assistant texts older than that are shortened too."""
     tool_idx = [i for i, m in enumerate(messages) if m["role"] == "tool"]
