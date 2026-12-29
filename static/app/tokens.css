@@ -1,0 +1,767 @@
+/*
+Fonti di riferimento:
+- GNOME HIG: https://developer.gnome.org/hig/
+- Rewaita (palette): https://github.com/AdwCustomizerTeam/rewaita
+- libadwaita (reference visiva): https://gitlab.gnome.org/GNOME/libadwaita
+- gnome-shell (reference visiva): https://gitlab.gnome.org/GNOME/gnome-shell
+*/
+
+:root {
+    color-scheme: light;
+    --font-sans: "Cantarell", "Noto Sans", "Segoe UI", "Roboto", "Helvetica", "Arial", sans-serif;
+
+    --bg: #f6f5f4;
+    --surface: #ffffff;
+    --surface-2: #f2f1f0;
+    --border: #d5d3cf;
+    --text: #1e1e1e;
+    --muted: #5e5c64;
+
+    --accent: #3584e4;
+    --success: #2ec27e;
+    --warning: #f5c211;
+    --danger: #e01b24;
+
+    /* L'accento usato come colore del testo (link, voci attive). I blocchi
+       «light» e «dark» qui sotto lo mescolano al colore del testo. */
+    --accent-text: var(--accent);
+    /* Le icone PNG sopra l'accento non seguono --on-accent: questo filtro le
+       porta allo stesso colore (bianco qui, nero dove il testo è scuro). */
+    --on-accent-icon: brightness(0) invert(1);
+
+    --r: 12px;
+    --r-sm: 8px;
+    --ui-radius: var(--r-sm);
+
+
+    --space-1: 6px;
+    --space-2: 12px;
+    --space-3: 18px;
+
+    --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.06);
+    --shadow-2: 0 10px 24px rgba(0, 0, 0, 0.12);
+
+    --focus-ring: 0 0 0 3px rgba(53, 132, 228, 0.4);
+}
+
+[data-theme="adwaita"][data-color-scheme="light"] {
+    color-scheme: light;
+    --bg: #f6f5f4;
+    --surface: #ffffff;
+    --surface-2: #f2f1f0;
+    --border: #d5d3cf;
+    --text: #1e1e1e;
+    --muted: #5e5c64;
+
+    --accent: #3584e4;
+    --success: #2ec27e;
+    --warning: #f5c211;
+    --danger: #e01b24;
+
+    --on-accent: #ffffff;
+    /* Gli accenti delle palette sono pensati per lo scuro: su fondo chiaro,
+       come testo, scendevano a 2:1. Mescolati al colore del testo si leggono. */
+    --accent-text: color-mix(in srgb, var(--accent) 50%, var(--text));
+
+    --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.08);
+    --shadow-2: 0 12px 28px rgba(0, 0, 0, 0.14);
+    --focus-ring: 0 0 0 3px rgba(53, 132, 228, 0.4);
+    --color-scrollbar-thumb: rgba(0, 0, 0, 0.22);
+    --color-scrollbar-track: rgba(0, 0, 0, 0.04);
+    --color-scrollbar-thumb-hover: rgba(0, 0, 0, 0.34);
+}
+
+[data-theme="adwaita"][data-color-scheme="dark"] {
+    color-scheme: dark;
+    --bg: #1c1c1c;
+    --surface: #262626;
+    --surface-2: #2d2d2d;
+    --border: #3a3a3a;
+    --text: #f6f5f4;
+    --muted: #c0bfbc;
+
+    --accent: #62a0ea;
+    --success: #57e389;
+    --warning: #f6d32d;
+    --danger: #ff7b63;
+
+    --on-accent: #ffffff;
+    /* Alcuni accenti (Solarized, Yaru, Gruvbox Soft) come testo sul fondo
+       scuro stavano sotto 4,5:1: un quarto del colore del testo li schiarisce. */
+    --accent-text: color-mix(in srgb, var(--accent) 75%, var(--text));
+
+    --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.35);
+    --shadow-2: 0 18px 36px rgba(0, 0, 0, 0.5);
+    --focus-ring: 0 0 0 3px rgba(98, 160, 234, 0.5);
+    --color-scrollbar-thumb: rgba(255, 255, 255, 0.24);
+    --color-scrollbar-track: rgba(255, 255, 255, 0.04);
+    --color-scrollbar-thumb-hover: rgba(255, 255, 255, 0.38);
+}
+
+[data-theme="adwaita"][data-palette="Catppuccin"] {
+    --accent: #cba6f7;
+    --accent-2: #f5c2e7;
+    --success: #a6e3a1;
+    --danger: #f38ba8;
+    --bg: #f6f2fb;
+    --surface: #fdfbff;
+    --surface-2: #f0e8fa;
+    --border: #d9cde9;
+}
+
+[data-theme="adwaita"][data-palette="Yaru"] {
+    --accent: #e95420;
+    --accent-2: #f6b189;
+    --success: #3eb34f;
+    --warning: #f6c21c;
+    --bg: #f9f5f1;
+    --surface: #ffffff;
+    --surface-2: #f4ebe4;
+    --border: #d9c8bb;
+}
+
+[data-theme="adwaita"][data-palette="Tokyo Night"] {
+    --accent: #7aa2f7;
+    --accent-2: #9aa5ce;
+    --success: #9ece6a;
+    --danger: #f7768e;
+    --bg: #f1f3f8;
+    --surface: #fafbff;
+    --surface-2: #e7eaf4;
+    --border: #ccd3e3;
+}
+
+[data-theme="adwaita"][data-palette="Nord"] {
+    --accent: #88c0d0;
+    --accent-2: #81a1c1;
+    --success: #a3be8c;
+    --danger: #bf616a;
+    --bg: #f3f6f8;
+    --surface: #f9fbfc;
+    --surface-2: #e7edf1;
+    --border: #cbd6dd;
+}
+
+[data-theme="adwaita"][data-palette="Gruvbox"] {
+    --accent: #d79921;
+    --accent-2: #fe8019;
+    --success: #98971a;
+    --danger: #cc241d;
+    --bg: #f7f2eb;
+    --surface: #fdf9f2;
+    --surface-2: #f0e6d7;
+    --border: #d7c6a8;
+}
+
+[data-theme="adwaita"][data-palette="Dracula"] {
+    --accent: #bd93f9;
+    --accent-2: #ffb86c;
+    --success: #50fa7b;
+    --danger: #ff5555;
+    --bg: #f5f3f8;
+    --surface: #fdfcff;
+    --surface-2: #ebe7f3;
+    --border: #d2c8e6;
+}
+
+[data-theme="adwaita"][data-palette="Solarized"] {
+    --accent: #268bd2;
+    --accent-2: #2aa198;
+    --success: #859900;
+    --warning: #b58900;
+    --bg: #f3f2ec;
+    --surface: #fbfaf6;
+    --surface-2: #ebe9df;
+    --border: #d4d0c2;
+}
+
+[data-theme="adwaita"][data-palette="One Dark"] {
+    --accent: #61afef;
+    --accent-2: #c678dd;
+    --success: #98c379;
+    --danger: #e06c75;
+    --bg: #f1f2f6;
+    --surface: #f9faff;
+    --surface-2: #e6e9f1;
+    --border: #cfd5e3;
+}
+
+[data-theme="adwaita"][data-palette="Bluefiul Dusk"] {
+    --accent: #7aa2f7;
+    --accent-2: #9aa5ce;
+    --success: #9ece6a;
+    --danger: #f7768e;
+    --bg: #eef1f8;
+    --surface: #f7f8fc;
+    --surface-2: #e2e6f2;
+    --border: #c7cde0;
+}
+
+[data-theme="adwaita"][data-palette="Breeze Dark"] {
+    --accent: #6cc2ff;
+    --accent-2: #3daee9;
+    --success: #2ecc71;
+    --danger: #ff6d6d;
+    --bg: #eef2f6;
+    --surface: #f7f9fc;
+    --surface-2: #e1e7ef;
+    --border: #c7d2df;
+}
+
+[data-theme="adwaita"][data-palette="Catppuccin Frappe"] {
+    --accent: #b4befe;
+    --accent-2: #f5c2e7;
+    --success: #a6e3a1;
+    --danger: #f38ba8;
+    --bg: #f3effa;
+    --surface: #fbf9ff;
+    --surface-2: #ece6f7;
+    --border: #d4cae8;
+}
+
+[data-theme="adwaita"][data-palette="Catppuccin Macchiato"] {
+    --accent: #8aadf4;
+    --accent-2: #f5bde6;
+    --success: #a6da95;
+    --danger: #ed8796;
+    --bg: #f1eef9;
+    --surface: #faf8ff;
+    --surface-2: #e8e3f6;
+    --border: #d1c7e6;
+}
+
+[data-theme="adwaita"][data-palette="Catppuccin Mocha"] {
+    --accent: #cba6f7;
+    --accent-2: #f5c2e7;
+    --success: #a6e3a1;
+    --danger: #f38ba8;
+    --bg: #f0edf8;
+    --surface: #faf8fe;
+    --surface-2: #e7e2f4;
+    --border: #d0c6e4;
+}
+
+[data-theme="adwaita"][data-palette="Everforest"] {
+    --accent: #7aa379;
+    --accent-2: #d3a65a;
+    --success: #a7c080;
+    --danger: #e67e80;
+    --bg: #f3f1e8;
+    --surface: #fbfaf2;
+    --surface-2: #e7e4d6;
+    --border: #d1ccb9;
+}
+
+[data-theme="adwaita"][data-palette="Gruvbox Medium"] {
+    --accent: #d79921;
+    --accent-2: #b57614;
+    --success: #98971a;
+    --danger: #cc241d;
+    --bg: #f7f1e4;
+    --surface: #fdf7ec;
+    --surface-2: #eee3cf;
+    --border: #d7c5a5;
+}
+
+[data-theme="adwaita"][data-palette="Gruvbox Soft"] {
+    --accent: #b57614;
+    --accent-2: #d79921;
+    --success: #98971a;
+    --danger: #cc241d;
+    --bg: #f6efe3;
+    --surface: #fdf6ea;
+    --surface-2: #ede1cd;
+    --border: #d5c2a4;
+}
+
+[data-theme="adwaita"][data-palette="Kanagawa"] {
+    --accent: #7e9cd8;
+    --accent-2: #957fb8;
+    --success: #98bb6c;
+    --danger: #e46876;
+    --bg: #f2f0ec;
+    --surface: #faf8f4;
+    --surface-2: #e7e3db;
+    --border: #d0c7ba;
+}
+
+[data-theme="adwaita"][data-palette="Material Deepocean"] {
+    --accent: #82aaff;
+    --accent-2: #c792ea;
+    --success: #c3e88d;
+    --danger: #ff5370;
+    --bg: #eef1f7;
+    --surface: #f7f9fe;
+    --surface-2: #e2e7f3;
+    --border: #c9d1e6;
+}
+
+[data-theme="adwaita"][data-palette="Material Palenight"] {
+    --accent: #82aaff;
+    --accent-2: #c792ea;
+    --success: #c3e88d;
+    --danger: #ff5370;
+    --bg: #f0f1f8;
+    --surface: #f8f9ff;
+    --surface-2: #e3e6f3;
+    --border: #cad1e5;
+}
+
+[data-theme="adwaita"][data-palette="Nightfox"] {
+    --accent: #719cd6;
+    --accent-2: #9d79d6;
+    --success: #81b29a;
+    --danger: #c94f6d;
+    --bg: #eef1f6;
+    --surface: #f7f9fd;
+    --surface-2: #e2e6f0;
+    --border: #c8cfde;
+}
+
+[data-theme="adwaita"][data-palette="Otto"] {
+    --accent: #7f8cff;
+    --accent-2: #f0b453;
+    --success: #6ad1b7;
+    --danger: #e87d7d;
+    --bg: #edf1f7;
+    --surface: #f7f9fd;
+    --surface-2: #e2e7f0;
+    --border: #c7d0de;
+}
+
+[data-theme="adwaita"][data-palette="Pretty Purple"] {
+    --accent: #b17aff;
+    --accent-2: #ffb86c;
+    --success: #8be9fd;
+    --danger: #ff79c6;
+    --bg: #f2eefc;
+    --surface: #fbf9ff;
+    --surface-2: #e9e2f7;
+    --border: #d3c7ea;
+}
+
+[data-theme="adwaita"][data-palette="Rosé Pine"] {
+    --accent: #907aa9;
+    --accent-2: #ebbcba;
+    --success: #95b1ac;
+    --danger: #b4637a;
+    --bg: #f3eff3;
+    --surface: #fbf8fb;
+    --surface-2: #e8e0e7;
+    --border: #d2c7d1;
+}
+
+[data-theme="adwaita"][data-palette="Rosé Pine Moon"] {
+    --accent: #c4a7e7;
+    --accent-2: #ebbcba;
+    --success: #9ccfd8;
+    --danger: #eb6f92;
+    --bg: #f1eef5;
+    --surface: #faf8fd;
+    --surface-2: #e6e1ee;
+    --border: #d0c7dd;
+}
+
+[data-theme="adwaita"][data-palette="Synthwave '84"] {
+    --accent: #ff7edb;
+    --accent-2: #f97e72;
+    --success: #36f9f6;
+    --danger: #ff7f8c;
+    --bg: #f5edf8;
+    --surface: #fcf8ff;
+    --surface-2: #eee0f3;
+    --border: #d8c6e4;
+}
+
+[data-theme="adwaita"][data-palette="Tokyonight"] {
+    --accent: #7aa2f7;
+    --accent-2: #bb9af7;
+    --success: #9ece6a;
+    --danger: #f7768e;
+    --bg: #f0f3fa;
+    --surface: #f9fbff;
+    --surface-2: #e4e9f6;
+    --border: #ccd5e7;
+}
+
+[data-theme="adwaita"][data-palette="Tokyonight Storm"] {
+    --accent: #7aa2f7;
+    --accent-2: #9aa5ce;
+    --success: #9ece6a;
+    --danger: #f7768e;
+    --bg: #eef1f9;
+    --surface: #f7f9ff;
+    --surface-2: #e2e7f3;
+    --border: #c7d0e2;
+}
+
+[data-theme="adwaita"][data-palette="Alucard"] {
+    --accent: #ff6b6b;
+    --accent-2: #f6b26b;
+    --success: #4caf50;
+    --danger: #d32f2f;
+    --bg: #fff7f3;
+    --surface: #ffffff;
+    --surface-2: #f6efe8;
+    --border: #e2d4c6;
+}
+
+[data-theme="adwaita"][data-palette="Catppuccin Latte"] {
+    --accent: #8839ef;
+    --accent-2: #ea76cb;
+    --success: #40a02b;
+    --danger: #d20f39;
+    --bg: #fdf9ff;
+    --surface: #ffffff;
+    --surface-2: #f3eafa;
+    --border: #e1d2f1;
+}
+
+[data-theme="adwaita"][data-palette="Dawnfox"] {
+    --accent: #286983;
+    --accent-2: #ea9a97;
+    --success: #618774;
+    --danger: #b4637a;
+    --bg: #fff8f1;
+    --surface: #ffffff;
+    --surface-2: #f5efe7;
+    --border: #e3d6c9;
+}
+
+[data-theme="adwaita"][data-palette="Kanagawa-Paper"] {
+    --accent: #5b8ead;
+    --accent-2: #c7a79d;
+    --success: #8a9a7b;
+    --danger: #c4746e;
+    --bg: #f8f4e8;
+    --surface: #fffdf6;
+    --surface-2: #efe7d3;
+    --border: #e0d2b8;
+}
+
+[data-theme="adwaita"][data-palette="Rosé Pine Dawn"] {
+    --accent: #907aa9;
+    --accent-2: #d7827e;
+    --success: #56949f;
+    --danger: #b4637a;
+    --bg: #faf4ed;
+    --surface: #ffffff;
+    --surface-2: #f1e9e0;
+    --border: #e2d5c9;
+}
+
+[data-theme="adwaita"][data-palette="Thorn"] {
+    --accent: #3f7f5f;
+    --accent-2: #d48f3e;
+    --success: #2e7d32;
+    --danger: #c62828;
+    --bg: #eef6f0;
+    --surface: #f9fffb;
+    --surface-2: #e2f0e6;
+    --border: #c9decf;
+}
+
+[data-theme="adwaita"][data-color-scheme="dark"][data-palette="Catppuccin"] {
+    --bg: #1e1b25;
+    --surface: #26212f;
+    --surface-2: #2e2738;
+    --border: #3b3347;
+    --accent: #cba6f7;
+    --accent-2: #f5c2e7;
+}
+
+[data-theme="adwaita"][data-color-scheme="dark"][data-palette="Yaru"] {
+    --bg: #201b18;
+    --surface: #2a231f;
+    --surface-2: #342b26;
+    --border: #453a33;
+    --accent: #e95420;
+    --accent-2: #f6b189;
+}
+
+[data-theme="adwaita"][data-color-scheme="dark"][data-palette="Tokyo Night"] {
+    --bg: #1a1b26;
+    --surface: #202232;
+    --surface-2: #2a2d42;
+    --border: #3b3f58;
+    --accent: #7aa2f7;
+    --accent-2: #9aa5ce;
+}
+
+[data-theme="adwaita"][data-color-scheme="dark"][data-palette="Nord"] {
+    --bg: #1f2227;
+    --surface: #262b31;
+    --surface-2: #2f3640;
+    --border: #3f4855;
+    --accent: #88c0d0;
+    --accent-2: #81a1c1;
+}
+
+[data-theme="adwaita"][data-color-scheme="dark"][data-palette="Gruvbox"] {
+    --bg: #1f1b16;
+    --surface: #2a241d;
+    --surface-2: #342c23;
+    --border: #483b2d;
+    --accent: #d79921;
+    --accent-2: #fe8019;
+}
+
+[data-theme="adwaita"][data-color-scheme="dark"][data-palette="Dracula"] {
+    --bg: #1e1f28;
+    --surface: #272936;
+    --surface-2: #313447;
+    --border: #42475e;
+    --accent: #bd93f9;
+    --accent-2: #ffb86c;
+}
+
+[data-theme="adwaita"][data-color-scheme="dark"][data-palette="Solarized"] {
+    --bg: #1b2123;
+    --surface: #243033;
+    --surface-2: #2d3b3f;
+    --border: #3d4f54;
+    --accent: #268bd2;
+    --accent-2: #2aa198;
+}
+
+[data-theme="adwaita"][data-color-scheme="dark"][data-palette="One Dark"] {
+    --bg: #1c2026;
+    --surface: #242a33;
+    --surface-2: #2d3440;
+    --border: #3e4656;
+    --accent: #61afef;
+    --accent-2: #c678dd;
+}
+
+[data-theme="adwaita"][data-color-scheme="dark"][data-palette="Bluefiul Dusk"] {
+    --bg: #1a1b26;
+    --surface: #202232;
+    --surface-2: #2a2d42;
+    --border: #3b3f58;
+    --accent: #7aa2f7;
+    --accent-2: #9aa5ce;
+}
+
+[data-theme="adwaita"][data-color-scheme="dark"][data-palette="Breeze Dark"] {
+    --bg: #1b1f27;
+    --surface: #222834;
+    --surface-2: #2b3241;
+    --border: #3b4558;
+    --accent: #6cc2ff;
+    --accent-2: #3daee9;
+}
+
+[data-theme="adwaita"][data-color-scheme="dark"][data-palette="Catppuccin Frappe"] {
+    --bg: #1f1d2e;
+    --surface: #26233a;
+    --surface-2: #2f2b48;
+    --border: #3f3b5e;
+    --accent: #b4befe;
+    --accent-2: #f5c2e7;
+}
+
+[data-theme="adwaita"][data-color-scheme="dark"][data-palette="Catppuccin Macchiato"] {
+    --bg: #1e2030;
+    --surface: #24273a;
+    --surface-2: #2d3148;
+    --border: #3d425e;
+    --accent: #8aadf4;
+    --accent-2: #f5bde6;
+}
+
+[data-theme="adwaita"][data-color-scheme="dark"][data-palette="Catppuccin Mocha"] {
+    --bg: #1e1e2e;
+    --surface: #26212f;
+    --surface-2: #2e2738;
+    --border: #3b3347;
+    --accent: #cba6f7;
+    --accent-2: #f5c2e7;
+}
+
+[data-theme="adwaita"][data-color-scheme="dark"][data-palette="Everforest"] {
+    --bg: #2b3339;
+    --surface: #2f383e;
+    --surface-2: #384149;
+    --border: #4a555f;
+    --accent: #7aa379;
+    --accent-2: #d3a65a;
+}
+
+[data-theme="adwaita"][data-color-scheme="dark"][data-palette="Gruvbox Medium"] {
+    --bg: #1d2021;
+    --surface: #282828;
+    --surface-2: #32302f;
+    --border: #3c3836;
+    --accent: #d79921;
+    --accent-2: #b57614;
+}
+
+[data-theme="adwaita"][data-color-scheme="dark"][data-palette="Gruvbox Soft"] {
+    --bg: #24201c;
+    --surface: #2d2620;
+    --surface-2: #38302a;
+    --border: #4a4038;
+    --accent: #b57614;
+    --accent-2: #d79921;
+}
+
+[data-theme="adwaita"][data-color-scheme="dark"][data-palette="Kanagawa"] {
+    --bg: #1f1f28;
+    --surface: #252535;
+    --surface-2: #2d2d3f;
+    --border: #3f3f56;
+    --accent: #7e9cd8;
+    --accent-2: #957fb8;
+}
+
+[data-theme="adwaita"][data-color-scheme="dark"][data-palette="Material Deepocean"] {
+    --bg: #0f111a;
+    --surface: #191b27;
+    --surface-2: #222438;
+    --border: #2f324a;
+    --accent: #82aaff;
+    --accent-2: #c792ea;
+}
+
+[data-theme="adwaita"][data-color-scheme="dark"][data-palette="Material Palenight"] {
+    --bg: #292d3e;
+    --surface: #32374d;
+    --surface-2: #3b425b;
+    --border: #4b5370;
+    --accent: #82aaff;
+    --accent-2: #c792ea;
+}
+
+[data-theme="adwaita"][data-color-scheme="dark"][data-palette="Nightfox"] {
+    --bg: #192330;
+    --surface: #1f2938;
+    --surface-2: #273244;
+    --border: #364457;
+    --accent: #719cd6;
+    --accent-2: #9d79d6;
+}
+
+[data-theme="adwaita"][data-color-scheme="dark"][data-palette="Otto"] {
+    --bg: #1f2633;
+    --surface: #242c3a;
+    --surface-2: #2c3546;
+    --border: #3b465c;
+    --accent: #7f8cff;
+    --accent-2: #f0b453;
+}
+
+[data-theme="adwaita"][data-color-scheme="dark"][data-palette="Pretty Purple"] {
+    --bg: #1f1b2d;
+    --surface: #262136;
+    --surface-2: #2f2843;
+    --border: #3f3456;
+    --accent: #b17aff;
+    --accent-2: #ffb86c;
+}
+
+[data-theme="adwaita"][data-color-scheme="dark"][data-palette="Rosé Pine"] {
+    --bg: #191724;
+    --surface: #1f1d2e;
+    --surface-2: #26233a;
+    --border: #3a354f;
+    --accent: #c4a7e7;
+    --accent-2: #ebbcba;
+}
+
+[data-theme="adwaita"][data-color-scheme="dark"][data-palette="Rosé Pine Moon"] {
+    --bg: #232136;
+    --surface: #2a273f;
+    --surface-2: #312c4a;
+    --border: #423a5b;
+    --accent: #c4a7e7;
+    --accent-2: #ebbcba;
+}
+
+[data-theme="adwaita"][data-color-scheme="dark"][data-palette="Synthwave '84"] {
+    --bg: #1b132b;
+    --surface: #231937;
+    --surface-2: #2b2043;
+    --border: #3b2b5a;
+    --accent: #ff7edb;
+    --accent-2: #f97e72;
+}
+
+[data-theme="adwaita"][data-color-scheme="dark"][data-palette="Tokyonight"] {
+    --bg: #1a1b26;
+    --surface: #202232;
+    --surface-2: #2a2d42;
+    --border: #3b3f58;
+    --accent: #7aa2f7;
+    --accent-2: #bb9af7;
+}
+
+[data-theme="adwaita"][data-color-scheme="dark"][data-palette="Tokyonight Storm"] {
+    --bg: #1f2335;
+    --surface: #24283b;
+    --surface-2: #2a2f4a;
+    --border: #3b415f;
+    --accent: #7aa2f7;
+    --accent-2: #9aa5ce;
+}
+
+/* Predefinito e OLED seguono il brand: accento, testo e icone sopra l'accento
+   arrivano da brand_css (context_processors.py). Qui nessun colore aziendale;
+   senza brand vale l'azzurro Adwaita. */
+[data-theme="adwaita"]:is([data-palette="Predefinito"], [data-palette="OLED"]) {
+    --accent: var(--brand-accent, #1c71d8);
+    --accent-2: var(--accent);
+    --on-accent: var(--brand-on-accent, #ffffff);
+    --on-accent-icon: var(--brand-on-accent-icon, brightness(0) invert(1));
+    --focus-ring: 0 0 0 3px color-mix(in srgb, var(--accent) 45%, transparent);
+    --app-button-focus-ring: color-mix(in srgb, var(--accent) 45%, transparent);
+}
+
+/* La palette predefinita. In chiaro prende i grigi Adwaita del blocco «light». */
+[data-theme="adwaita"][data-color-scheme="dark"][data-palette="Predefinito"] {
+    --bg: #1e2122;
+    --surface: #2a2d2f;
+    --surface-2: #30363a;
+    --border: #444444;
+    --text: #f5f5f5;
+    --muted: #d0d0d0;
+
+    --app-button-bg: #30363a;
+    --app-button-bg-alt: #3a3f43;
+    --app-button-hover: #3d4347;
+    --app-button-active: #2a2f32;
+    --app-button-border: #4c5256;
+    --app-button-border-hover: #586064;
+    --app-button-text: #f2f4f6;
+}
+
+/* Per schermi OLED: nero vero, e solo scuro (themeControls.js non la propone
+   in chiaro). Le superfici quasi non si distinguono dal fondo, quindi i
+   contorni le disegnano: il bordo sta sopra 3:1 sul nero. */
+[data-theme="adwaita"][data-palette="OLED"] {
+    color-scheme: dark;
+    --bg: #000000;
+    --surface: #000000;
+    --surface-2: #0d0d0d;
+    --border: #666666;
+    --text: #f7f7f7;
+    --muted: #c8c8c8;
+
+    --app-button-bg: var(--accent);
+    --app-button-bg-alt: var(--accent);
+    --app-button-hover: color-mix(in srgb, var(--accent) 85%, #ffffff);
+    --app-button-active: color-mix(in srgb, var(--accent) 85%, #000000);
+    --app-button-border: var(--accent);
+    --app-button-border-hover: color-mix(in srgb, var(--accent) 70%, #ffffff);
+    --app-button-text: var(--on-accent);
+    /* Un'ombra sul nero non si vede: ciò che sta sopra la pagina ha un contorno. */
+    --shadow-2: 0 0 0 1px var(--border);
+}
+
+/* Testo e icone sopra l'accento (bottoni principali, voce attiva, interruttori).
+   Quasi tutti gli accenti sono chiari: col bianco sopra il contrasto scendeva
+   fino a 1,8:1, sotto il minimo leggibile di 4,5:1. Restano bianche solo le
+   palette con l'accento scuro; Predefinito e OLED prendono quello del brand. */
+[data-theme="adwaita"][data-palette]:not([data-palette="Catppuccin Latte"], [data-palette="Dawnfox"], [data-palette="Thorn"], [data-palette="OLED"], [data-palette="Predefinito"]) {
+    --on-accent: #111111;
+    --on-accent-icon: brightness(0);
+}

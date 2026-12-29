@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="it" data-theme="adwaita" data-color-scheme="dark" data-palette="Predefinito">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark light">
+<title>Agent Dashboard</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2362a0ea' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 7 3 3-3 3M10 14h5'/%3E%3Crect x='1.5' y='2.5' width='21' height='19' rx='4'/%3E%3C/svg%3E">
+<script>
+/* before the first paint, so the page does not flash in the wrong theme */
+try{const r=document.documentElement,g=k=>localStorage.getItem(k);if(g("scheme"))r.dataset.colorScheme=g("scheme");if(g("palette"))r.dataset.palette=g("palette")}catch(e){}
+</script>
+<link rel="stylesheet" href="/static/app/tokens.css">
+<link rel="stylesheet" href="/static/app/icons.css">
+<link rel="stylesheet" href="/static/app/app.css">
+</head>
+<body>
+<div id="app"><noscript>Serve JavaScript.</noscript></div>
+<script type="module" src="/static/app/main.js"></script>
+</body>
+</html>

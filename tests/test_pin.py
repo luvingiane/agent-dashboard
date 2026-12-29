@@ -34,9 +34,9 @@ class Pin(unittest.TestCase):
         cls.srv.server_close()
         shutil.rmtree(TMP)
 
-    def ask(self, method, path, pin=None, src="127.0.0.2"):	# 127.0.0.2 = "another device"
+    def ask(self, method, path, pin=None, src="127.0.0.2", body="{}"):	# 127.0.0.2 = "another device"
         c = http.client.HTTPConnection("127.0.0.1", self.srv.server_port, timeout=10, source_address=(src, 0))
-        c.request(method, path, body="{}" if method == "POST" else None, headers={"X-Pin": pin} if pin else {})
+        c.request(method, path, body=body if method == "POST" else None, headers={"X-Pin": pin} if pin else {})
         code = c.getresponse().status
         c.close()
         return code
@@ -48,6 +48,42 @@ class Pin(unittest.TestCase):
         self.assertEqual(self.ask("POST", "/api/new"), 403)
         self.assertEqual(self.ask("GET", "/api/jobs", "finto-123"), 200)
         self.assertEqual(self.ask("POST", "/api/new", "finto-123"), 400)	# past the PIN: title missing
+
+    def test_page_files(self):
+        for path in ("/static/app/main.js", "/static/app/app.css"):
+            self.assertEqual(self.ask("GET", path), 200)
+        for path in ("/static/app/../../dashboard.py", "/static/dashboard.py", "/static/app/x.js"):
+            self.assertEqual(self.ask("GET", path), 404, path)
+
+    def test_devices_through_redev(self):
+        import json
+        import socket
+        path = os.path.join(TMP, "sock")
+        self.assertIn("error", dashboard.redev(op="list"))	# no service: a message, not a crash
+        s = socket.socket(socket.AF_UNIX)
+        s.bind(path)
+        s.listen()
+        got = []
+
+        def serve():
+            for _ in range(2):
+                c = s.accept()[0]
+                got.append(json.loads(c.recv(9999)))
+                c.sendall(json.dumps({"devices": []} if got[-1]["op"] == "list" else {"error": "no"}).encode())
+                c.close()
+        threading.Thread(target=serve, daemon=True).start()
+        dashboard.REDEV_SOCK = path
+        self.assertEqual(self.ask("GET", "/api/devices"), 403)
+        self.assertEqual(self.ask("GET", "/api/devices", "finto-123"), 200)
+        self.assertEqual(self.ask("POST", "/api/device/recon", "finto-123"), 409)
+        self.assertEqual([g["op"] for g in got], ["list", "recon"])
+        s.close()
+
+    def test_settings_are_saved(self):
+        for src, allowed in (("127.0.0.2", False), ("127.0.0.1", True)):	# this switch only from the server itself
+            self.assertEqual(self.ask("POST", "/api/settings", "finto-123", src, '{"title":"Prova","claude_send_enabled":true}'), 200)
+            s = dashboard.settings()
+            self.assertEqual((s["title"], bool(s.get("claude_send_enabled"))), ("Prova", allowed))
 
     def test_page_and_local_open(self):
         self.assertEqual(self.ask("GET", "/"), 200)	# the page itself asks for the PIN
