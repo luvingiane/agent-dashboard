@@ -2,7 +2,7 @@
 # install.sh — installa agent-dashboard sul server: Docker + sezione URL di Cosmos.
 #
 # Uso (dalla cartella del repository):
-#   sudo ./install.sh [--server] [--hostname agents.example.lan] [--target 127.0.0.1] [--port 8765]
+#   sudo ./install.sh [--server] [--no-cosmos] [--hostname agents.example.lan] [--target 127.0.0.1] [--port 8765]
 #                     [--cosmos-url https://127.0.0.1] [--cosmos-user UTENTE] [--cosmos-pass PASSWORD]
 #
 # Le stesse opzioni valgono come variabili d'ambiente: COSMOS_HOSTNAME, COSMOS_TARGET,
@@ -33,6 +33,7 @@ COSMOS_URL=${COSMOS_URL:-https://127.0.0.1}
 COSMOS_USER=${COSMOS_USER:-}
 COSMOS_PASS=${COSMOS_PASS:-}
 SERVER_MODE=0
+COSMOS=1
 
 log() { printf '\n==> %s\n' "$*"; }
 die() { echo "install.sh: ERRORE: $*" >&2; exit 1; }
@@ -40,6 +41,7 @@ die() { echo "install.sh: ERRORE: $*" >&2; exit 1; }
 while [ $# -gt 0 ]; do
   case "$1" in
     --server) SERVER_MODE=1 ;;
+    --no-cosmos) COSMOS=0 ;;
     --hostname) [ $# -ge 2 ] || die "--hostname senza valore"; HOSTNAME=$2; shift ;;
     --target) [ $# -ge 2 ] || die "--target senza valore"; TARGET_HOST=$2; shift ;;
     --port) [ $# -ge 2 ] || die "--port senza valore"; PORT=$2; shift ;;
@@ -59,7 +61,9 @@ if ! command -v docker >/dev/null 2>&1; then
   command -v apt-get >/dev/null 2>&1 || die "Docker non installato e apt-get non trovato: installa Docker a mano (https://docs.docker.com/engine/install/)"
   echo "installo docker.io e docker-compose-plugin via apt (può volerci qualche minuto)"
   apt-get update
-  DEBIAN_FRONTEND=noninteractive apt-get install -y docker.io docker-compose-plugin
+  # Debian lo chiama docker-compose, Ubuntu docker-compose-v2, il repository di Docker docker-compose-plugin
+  DEBIAN_FRONTEND=noninteractive apt-get install -y docker.io
+  for p in docker-compose-plugin docker-compose-v2 docker-compose; do DEBIAN_FRONTEND=noninteractive apt-get install -y "$p" && break; done
   systemctl enable --now docker
 fi
 docker ps >/dev/null 2>&1 || die "Docker non raggiungibile: esegui lo script come root (sudo) o aggiungi l'utente al gruppo docker"
@@ -73,16 +77,27 @@ echo "Docker OK: $(docker compose version 2>/dev/null || docker --version)"
 log "preparo .env, secrets/ e workspace/"
 if [ ! -f .env ]; then
   cp .env.example .env
-  echo "creato .env da .env.example: modificalo (porta, PIN, percorsi) prima di proseguire se serve"
+  echo "creato .env da .env.example"
 fi
+if grep -q '^AGENT_DASH_PIN=CAMBIA' .env; then
+  sed -i "s/^AGENT_DASH_PIN=.*/AGENT_DASH_PIN=$(od -An -N9 -tx1 /dev/urandom | tr -d ' \n')/" .env
+  echo "PIN casuale scritto in .env (AGENT_DASH_PIN)"
+fi
+chmod 0600 .env
+[ -f compose.yml ] || cp compose.example.yml compose.yml
 mkdir -p secrets workspace
+touch docker/ssh_config docker/known_hosts secrets/llm_api_key
+[ -f secrets/ssh_key ] || ssh-keygen -q -t ed25519 -N '' -C agent-dashboard -f secrets/ssh_key
 if [ ! -s secrets/llm_api_key ]; then
   echo "ATTENZIONE: manca secrets/llm_api_key (chiave del gateway LLM)."
   echo "  Crea il file con:  printf '%s' 'LA_TUA_CHIAVE' > secrets/llm_api_key && chmod 0400 secrets/llm_api_key"
   echo "  Senza chiave la dashboard parte lo stesso, ma gli agenti API non possono chiamare il gateway."
 fi
-chmod 0400 secrets/llm_api_key 2>/dev/null || true
+chmod 0400 secrets/llm_api_key secrets/ssh_key 2>/dev/null || true
+ids=$(sed -n 's/^AGENT_UID=//p' .env):$(sed -n 's/^AGENT_GID=//p' .env)	# the container user reads the secrets
+[ "$(id -u)" != 0 ] || chown "$ids" secrets/llm_api_key secrets/ssh_key
 
+if [ "$COSMOS" = 1 ]; then
 # --- 3. Sezione URL di Cosmos -------------------------------------------------
 log "genero la sezione URL di Cosmos (${HOSTNAME} -> ${TARGET})"
 cat > "$ROUTE_FILE" <<EOF
@@ -147,8 +162,11 @@ Sezione URL di Cosmos da aggiungere (file: ${ROUTE_FILE}):
   Con la route attiva la dashboard risponde su https://${HOSTNAME}/
 EOF
 
+fi
+
 # --- 4. Avvio dello stack ------------------------------------------------------
 COMPOSE_ARGS=(compose -p "$PROJECT" -f compose.yml)
+[ ! -f compose.override.yml ] || COMPOSE_ARGS+=(-f compose.override.yml)
 if [ "$SERVER_MODE" = 1 ]; then
   [ -f compose.server.yml ] || die "--server richiesto ma compose.server.yml non è in questa cartella"
   COMPOSE_ARGS+=(-f compose.server.yml)
