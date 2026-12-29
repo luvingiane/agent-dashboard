@@ -30,6 +30,11 @@ def slug(name):
     return re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:60]
 
 
+def folder(codename):
+    """Name of the sources of a model. Old Samsungs call themselves GT-I9100, their sources are under i9100."""
+    return re.sub(r"^gt-", "", slug(codename))
+
+
 def queries(d):
     """Names to look the model up with, the most precise first."""
     board = re.sub(r"\(.*?\)", "", (d.get("facts") or {}).get("Identità", {}).get("Scheda", "")).strip()
@@ -116,7 +121,7 @@ def clone(url, to, say, branch=""):
 
 def sources(codename, say):
     """Folders with the code for this model: {what it is: path}."""
-    code, out = slug(codename), {}
+    code, out = folder(codename), {}
     base = os.path.join(WORK, "telefoni", code or "generico")
     if os.path.isdir(base) and not os.path.isdir(os.path.join(base, "device")) and os.listdir(base):
         return {"sorgenti di questo telefono": base}	# prepared by hand

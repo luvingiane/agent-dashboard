@@ -785,7 +785,7 @@ def phone_files(device):
     write_json(os.path.join(out, "scheda.json"), {k: d.get(k) for k in ("name", "brand", "model", "codename", "facts", "drivers")})
     if d.get("codename"):
         threading.Thread(target=lambda: phones.sources(d["codename"], lambda t: None), daemon=True).start()
-    code = phones.slug(d.get("codename", ""))
+    code = phones.folder(d.get("codename", ""))
     return ("\n\n## Dati del telefono\n%s. Letture già fatte, in `%s/`: %s.\nSorgenti del modello: `%s`; Linux mainline: `%s`.\n"
             "Se una cartella manca, scrivilo in \"Da fare\" e vai avanti con il resto.\n") % (
         d["name"] or d["media"].get("title") or d.get("model") or "Telefono", out,
