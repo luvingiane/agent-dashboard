@@ -461,10 +461,9 @@ def _read_plan_quota():
     """Plan usage of the subscription CLIs from codexbar (percent and reset only:
     the account e-mail it also returns is not kept). Also written to
     AGENT_DATA/cli-quota.json for queue.sh (a plan at 100% = CLI at its limit).
-    vibe has no codexbar support on Linux: tools/helper-agent/vibe-quota.py emits
+    vibe has no codexbar support on Linux: vibe-quota.py (next to this file) emits
     the same codexbar schema from the CLI (or ~/.config/vibe/quota.json)."""
-    vibe_quota = os.environ.get("AGENT_VIBE_QUOTA") or os.path.join(
-        os.path.dirname(os.path.abspath(G)), "tools", "helper-agent", "vibe-quota.py")
+    vibe_quota = os.environ.get("AGENT_VIBE_QUOTA") or os.path.join(HERE, "vibe-quota.py")
     out, exe = {}, shutil.which("codexbar")
     for name in ("codex", "claude", "gemini", "vibe"):
         if not exe and name != "vibe":
