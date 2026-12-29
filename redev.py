@@ -8,6 +8,9 @@ request per connection on a unix socket:
   {"op":"recon","id":I}               start a reading (fixed list of commands)
   {"op":"file","id":I,"run":R,"name":N}   text of one reading
   {"op":"name","id":I,"name":T}       the owner's name for it
+  {"op":"join","id":I,"into":J}       I is the same phone as J: one card
+  {"op":"private","id":I}             serial, IMEI, MAC in clear: only for the owner's page
+A new device is read by itself once, in every state it shows up in.
 There is no free command and no write to a device. Everything that leaves the
 socket has serials, IMEI and MAC addresses masked: agents may read it and the
 models are external. Raw files stay in DATA/devices (mode 700).
@@ -27,11 +30,15 @@ import subprocess
 import threading
 import time
 
+from readings import ANDROID, LINUX, ROOT, SECTIONS, facts, private
+
 SYS = os.environ.get("REDEV_SYS", "/sys/bus/usb/devices")
 DEV = os.environ.get("REDEV_DEV", "/dev/bus/usb")
 DATA = os.environ.get("REDEV_DATA", "/srv/redev")
 SOCK = os.environ.get("REDEV_SOCK", os.path.join(DATA, "run", "sock"))
 CARDS = os.path.join(DATA, "devices")
+KEY = os.path.join(DATA, "key", "id_ed25519")	# this service's own key: the owner puts the public half on a phone
+HINTS = os.path.join(DATA, "hints.json")	# USB network MAC -> device, for phones whose Linux gives no serial
 # serials shared by many devices: they do not identify one
 GENERIC = {"", "op2boot", "0123456789abcdef", "unknown", "(null)"}
 SAME_PORT_S = 180	# a device without a serial is the one that left this port within this time
@@ -55,6 +62,7 @@ STATES = {	# state -> (label, what it means, can it be read)
 lock = threading.RLock()
 bench = {}	# id -> card
 ports = {}	# port -> (id, last time seen there)
+hints = {}
 
 
 def read(path):
@@ -107,7 +115,7 @@ def usb_state(vidpid, ifaces):
 def adb_states():
     """USB port -> adb's own word for the device state."""
     out = run(["adb", "devices", "-l"], 8)[1]
-    return {m.group(2): m.group(1) for m in re.finditer(r"(?m)^\S+\s+(.+?)\s+usb:(\S+)", out)}
+    return {m.group(2): m.group(1) for m in re.finditer(r"(?m)^\S+[ \t]+(.+?)[ \t]+usb:(\S+)", out)}
 
 
 def scan():
@@ -147,6 +155,9 @@ def identify(u, now):
     s = u["serial"]
     if s.lower() not in GENERIC and u["state"] not in ("crash", "edl", "download", "bootrom"):
         return "d" + hashlib.sha256(s.encode()).hexdigest()[:10], False
+    known = next((hints[n] for n in u["net"] if hints.get(n) in bench), None)
+    if known:
+        return known, False
     last = ports.get(u["port"])
     if last and now - last[1] <= SAME_PORT_S:
         return last[0], True
@@ -167,10 +178,10 @@ def tick(now=None):
             c = bench.get(i)
             new = c is None
             if new:
-                c = bench[i] = {"id": i, "name": "", "serial": "", "facts": {}, "state": "assente", "first": round(now)}
+                c = bench[i] = {"id": i, "name": "", "serial": "", "facts": {}, "private": {}, "done": [], "state": "assente", "first": round(now)}
                 os.makedirs(os.path.join(CARDS, i), exist_ok=True)
             changed = new or c["state"] != u["state"] or c.get("port") != u["port"]
-            if not inferred:
+            if not inferred and u["serial"].lower() not in GENERIC:
                 c["serial"] = u["serial"]
             c.update({k: u[k] for k in ("port", "usb", "state", "maker", "product", "speed", "tty", "net")},
                      inferred=inferred, seen=round(now))
@@ -178,6 +189,10 @@ def tick(now=None):
                 c["since"] = round(now)
                 history(c, u["state"], u["port"])
                 save(c)
+            # first time in this state: read it by itself, once it has been still for a while
+            elif STATES[c["state"]][2] and c["state"] not in c.setdefault("done", []) and now - c["since"] > 12 and not c.get("busy"):
+                c["done"].append(c["state"])
+                start_recon(c)
         for i, c in bench.items():
             if i not in here and c["state"] != "assente":
                 c.update(state="assente", since=round(now), tty=[], net=[])
@@ -189,9 +204,15 @@ def load():
     for p in glob.glob(os.path.join(CARDS, "*", "card.json")):
         try:
             c = json.loads(read(p))
+            if any(not isinstance(v, dict) for v in c["facts"].values()):
+                c["facts"] = {}	# cards of the first version
             bench[c["id"]] = dict(c, state="assente", tty=[], net=[])
         except (ValueError, KeyError):
             continue
+    try:
+        hints.update(json.loads(read(HINTS) or "{}"))
+    except ValueError:
+        pass
 
 
 def run(argv, timeout):
@@ -205,106 +226,120 @@ def run(argv, timeout):
         return 127, str(e) + "\n"
 
 
-BYNAME = "ls -l /dev/block/bootdevice/by-name/ 2>/dev/null || ls -l /dev/block/platform/*/by-name/"
-ADB = [	# from the owner's recon.sh: reads only
-    ("proprieta", "Proprietà di sistema", "getprop"),
-    ("kernel", "Kernel", "uname -a; cat /proc/cmdline 2>/dev/null"),
-    ("utente", "Utente e root", "id; su -c id 2>&1"),
-    ("cpu", "Processore", "cat /proc/cpuinfo"),
-    ("memoria", "Memoria", "cat /proc/meminfo"),
-    ("partizioni", "Partizioni", "cat /proc/partitions; " + BYNAME),
-    ("montaggi", "File system montati", "cat /proc/mounts; df"),
-    ("dmesg", "Messaggi del kernel", "dmesg 2>/dev/null || su -c dmesg"),
-    ("pstore", "Ultimo crash (pstore)", "cat /sys/fs/pstore/* 2>/dev/null || su -c 'cat /sys/fs/pstore/*'"),
-    ("dispositivi", "Bus e ingressi", "for d in /sys/bus/i2c/devices/*; do echo \"$d $(cat $d/name 2>/dev/null)\"; done; "
-     "cat /proc/bus/input/devices"),
-    ("batteria", "Batteria", "dumpsys battery 2>/dev/null; cat /sys/class/power_supply/*/uevent 2>/dev/null"),
-]
+def gadget_host(c):
+    """Address of a phone that shows up as a USB network: no address is fixed per
+    phone. IPv6 link-local needs no set-up; else the .1 of the network it gave us."""
+    for net in c["net"]:
+        _, own = run(["ip", "-o", "addr", "show", "dev", net], 5)
+        _, pong = run(["ping", "-6", "-c", "2", "-W", "1", "ff02::1%" + net], 6)
+        for a in dict.fromkeys(re.findall(r"from (fe80::[0-9a-f:]+)", pong)):
+            if a + "/" not in own:
+                yield a + "%" + net
+        m = re.search(r"inet (\d+\.\d+\.\d+)\.(\d+)/", own)
+        if m and m.group(2) != "1":
+            yield m.group(1) + ".1"
+
+
+def ssh(host, cmd):
+    return ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=5", "-o", "StrictHostKeyChecking=no",
+            "-o", "UserKnownHostsFile=/dev/null", "-o", "LogLevel=ERROR", "-i", KEY, "root@" + host, cmd]
 
 
 def steps(c):
-    """(file name, label, command, timeout) for the state the device is in."""
+    """(section, file name, label, command, timeout) for the state the device is in."""
     at = "usb:" + c["port"]
-    bus = [("usb", "Descrittori USB", ["lsusb", "-v", "-d", c["usb"]], 15)]
+    bus = [("Identità", "usb", "Descrittori USB", ["lsusb", "-v", "-d", c["usb"]], 15)]
     if c["state"] == "fastboot":
-        return [("variabili", "Variabili di fastboot", ["fastboot", "-s", at, "getvar", "all"], 20),
-                ("bootloader", "Stato del bootloader", ["fastboot", "-s", at, "oem", "device-info"], 15)] + bus
+        return [("Avvio", "variabili", "Variabili di fastboot", ["fastboot", "-s", at, "getvar", "all"], 20),
+                ("Avvio", "bootloader", "Stato del bootloader", ["fastboot", "-s", at, "oem", "device-info"], 15)] + bus
     if c["state"] in ("adb", "recovery"):
-        return [(n, l, ["adb", "-s", at, "shell", cmd], 60) for n, l, cmd in ADB] + bus
+        return [(sec, n, label, ["adb", "-s", at, "shell", ROOT + cmd], 45) for sec, n, label, cmd in ANDROID] + bus
     if c["state"] == "gadget":
-        return bus + [("rete", "Rete USB", ["ip", "-s", "addr", "show", "dev", n], 5) for n in c["net"][:1]]
+        for host in gadget_host(c):
+            if run(ssh(host, "true"), 8)[0] == 0:
+                c["ssh"] = "ok"
+                return [(sec, n, label, ssh(host, ROOT + cmd), 45) for sec, n, label, cmd in LINUX] + bus
+        c["ssh"] = "chiave"
     return bus
 
 
-def facts(name, text):
-    """The few lines worth showing on the card."""
-    out = {}
+def start_recon(c):
+    c["busy"] = {"label": "Avvio", "n": 0, "of": 0}
+    threading.Thread(target=recon, args=(c,), daemon=True).start()
 
-    def grab(label, pat):
-        m = re.search(pat, text)
-        if m and m.group(1).strip():
-            out[label] = m.group(1).strip()[:80]
-    if name == "variabili":
-        grab("Piattaforma", r"(?m)product:\s*(\S+)")
-        grab("Bootloader", r"version-bootloader:[ \t]*(\S+)")
-        grab("Baseband", r"version-baseband:[ \t]*(\S+)")
-        grab("Batteria", r"battery-voltage:[ \t]*(\S+)")
-        if out.get("Batteria", "").isdigit():
-            out["Batteria"] += " mV"
-        m = re.search(r"partition-size:userdata:\s*(0x[0-9a-fA-F]+)", text)
-        if m:
-            out["Spazio dati"] = "%.1f GB" % (int(m.group(1), 16) / 1e9)
-        out["Partizioni elencate"] = str(len(set(re.findall(r"partition-size:(\w+)", text))))
-    if name == "bootloader":
-        m = re.search(r"Device unlocked:\s*(\w+)", text)
-        if m:
-            out["Blocco"] = "sbloccato" if m.group(1) == "true" else "bloccato"
-        m = re.search(r"Device tampered:\s*(\w+)", text)
-        if m:
-            out["Manomissione"] = "segnalata" if m.group(1) == "true" else "no"
-    if name == "proprieta":
-        for label, key in (("Marca", "ro.product.manufacturer"), ("Modello", "ro.product.model"),
-                           ("Android", "ro.build.version.release"), ("Patch", "ro.build.version.security_patch"),
-                           ("Piattaforma", "ro.board.platform"), ("Cifratura", "ro.crypto.state"),
-                           ("Avvio verificato", "ro.boot.verifiedbootstate")):
-            grab(label, r"\[%s\]: \[(.*?)\]" % re.escape(key))
-    if name == "kernel":
-        grab("Kernel", r"Linux \S+ (\S+)")
-    return out
+
+def merge(into, new):
+    for sec, v in new.items():
+        into.setdefault(sec, {}).update(v)
+
+
+def join(c, into):
+    """Two cards, one phone: history and readings of c go into the other one."""
+    src, dst = os.path.join(CARDS, c["id"]), os.path.join(CARDS, into["id"])
+    lines = sorted((read(os.path.join(src, "history.jsonl")) + "\n" + read(os.path.join(dst, "history.jsonl"))).split("\n"),
+                   key=lambda x: json.loads(x)["t"] if x else 0)
+    with open(os.path.join(dst, "history.jsonl"), "w") as f:
+        f.write("\n".join(x for x in lines if x) + "\n")
+    os.makedirs(os.path.join(dst, "recon"), exist_ok=True)
+    for p in glob.glob(os.path.join(src, "recon", "*")):
+        to = os.path.join(dst, "recon", os.path.basename(p))
+        if not os.path.exists(to):
+            os.rename(p, to)
+    old = {sec: dict(v) for sec, v in c["facts"].items()}
+    merge(old, into["facts"])
+    into.update(facts=old, private={**c.get("private", {}), **into.get("private", {})}, name=into["name"] or c["name"],
+                first=min(into["first"], c["first"]), done=sorted(set(into.get("done", []) + c.get("done", []))))
+    if c["state"] != "assente":	# the one plugged in now
+        into.update({k: c[k] for k in ("port", "usb", "state", "maker", "product", "speed", "tty", "net", "since", "seen")}, inferred=False)
+        ports[c["port"]] = (into["id"], time.time())
+        for n in c["net"]:
+            hints[n] = into["id"]
+        with open(HINTS, "w") as f:
+            json.dump(hints, f)
+    os.rename(src, os.path.join(DATA, "joined-%s-%d" % (c["id"], time.time())))	# kept, out of the way
+    del bench[c["id"]]
+    save(into)
 
 
 def recon(c):
     d = os.path.join(CARDS, c["id"], "recon", time.strftime("%Y%m%d-%H%M%S"))
     os.makedirs(d, exist_ok=True)
-    todo, index, got = steps(c), [], {}
-    start = c["state"]
+    index, got, priv, todo, start = [], {}, {}, [], c["state"]
     try:
-        for n, (name, label, argv, timeout) in enumerate(todo):
+        todo = steps(c)
+        for n, (section, name, label, argv, timeout) in enumerate(todo):
             with lock:
                 c["busy"] = {"label": label, "n": n + 1, "of": len(todo)}
                 if c["state"] != start:	# unplugged or rebooted meanwhile
                     break
             code, text = run(argv, timeout)
-            raw = text.encode()
+            raw = text.encode()[:8000000]
             with open(os.path.join(d, name + ".txt"), "wb") as f:
                 f.write(raw)
-            index.append({"name": name, "label": label, "ok": code == 0 and bool(text.strip()), "code": code,
+            useful = bool(text.strip()) and code not in (124, 127, 255)
+            index.append({"name": name, "section": section, "label": label, "ok": useful, "code": code,
                           "size": len(raw), "sha256": hashlib.sha256(raw).hexdigest()})
-            got.update(facts(name, text))
+            if useful:
+                merge(got, facts(name, text))
+                priv.update(private(name, text))
     finally:
         with open(os.path.join(d, "index.json"), "w") as f:
             json.dump({"state": start, "t": round(time.time()), "complete": len(index) == len(todo), "files": index}, f)
         with lock:
             c.pop("busy", None)
-            c["facts"].update(got)
+            merge(c["facts"], got)
+            c.setdefault("private", {}).update(priv)
+            if len(index) != len(todo) and start in c.get("done", []):
+                c["done"].remove(start)	# interrupted: try again next time
             c["read"] = round(time.time())
             save(c)
 
 
 def mask(text, card):
     s = card.get("serial", "")
-    if len(s) >= 4:
-        text = re.sub(re.escape(s), "<seriale>", text, flags=re.I)
+    for x in {s, *card.get("private", {}).values()}:
+        if len(x) >= 6:
+            text = re.sub(re.escape(x), "<omesso>", text, flags=re.I)
     text = re.sub(r"(?im)^(.*\b(?:serial(?:no|number)?|imei|meid)\b\]?\s*:\s*).+$", r"\1<omesso>", text)
     text = re.sub(r"(?i)((?:serialno|imei)=)\S+", r"\1<omesso>", text)
     text = re.sub(r"(?<!\d)\d{15}(?!\d)", "<imei>", text)
@@ -314,9 +349,11 @@ def mask(text, card):
 def public(c):
     label, hint, readable = STATES[c["state"]]
     out = {k: c.get(k) for k in ("id", "name", "facts", "state", "port", "usb", "maker", "product", "speed", "tty",
-                                 "net", "inferred", "since", "seen", "first", "read", "busy")}
-    s = c.get("serial", "")
-    out.update(label=label, hint=hint, readable=readable, present=c["state"] != "assente",
+                                 "net", "inferred", "since", "seen", "first", "read", "busy", "ssh")}
+    out["facts"] = {k: c["facts"][k] for k in SECTIONS if k in c["facts"]}
+    s, who = c.get("serial", ""), c["facts"].get("Identità", {})
+    out.update(brand=who.get("Marca") or (c.get("maker", "") if c.get("maker") not in ("Google", "Android", "Linux") else ""),
+               model=who.get("Modello", ""), codename=who.get("Nome in codice", ""), label=label, hint=hint, readable=readable, present=c["state"] != "assente",
                serial="…" + s[-4:] if len(s) >= 8 else "")
     return json.loads(mask(json.dumps(out, ensure_ascii=False), c))
 
@@ -339,7 +376,8 @@ def answer(q):
                 except ValueError:
                     continue
             hist = [json.loads(x) for x in read(os.path.join(d, "history.jsonl")).splitlines()[-60:]]
-            return {"device": public(c), "runs": runs, "history": [
+            key = read(KEY + ".pub") if c.get("ssh") == "chiave" else ""
+            return {"device": public(c), "key": key, "runs": runs, "history": [
                 dict(h, label=STATES.get(h["state"], (h["state"],))[0]) for h in reversed(hist)]}
         if op == "file":
             r, n = str(q.get("run", "")), str(q.get("name", ""))
@@ -347,6 +385,16 @@ def answer(q):
                 return {"error": "lettura non valida"}
             p = os.path.join(d, "recon", r, n + ".txt")
             return {"text": mask(read(p), c)[:300000]} if os.path.exists(p) else {"error": "lettura non trovata"}
+        if op == "private":
+            return {"private": {**({"Seriale USB": c["serial"]} if c.get("serial") else {}), **c.get("private", {})}}
+        if op == "join":
+            into = bench.get(str(q.get("into", "")))
+            if not into or into is c or c.get("busy") or into.get("busy"):
+                return {"error": "non si possono unire adesso"}
+            if into["state"] != "assente" and c["state"] != "assente":
+                return {"error": "sono collegati tutti e due: non è lo stesso telefono"}
+            join(c, into)
+            return {"device": public(into)}
         if op == "name":
             c["name"] = re.sub(r"[\x00-\x1f<>]", "", str(q.get("name", ""))).strip()[:40]
             save(c)
@@ -356,8 +404,7 @@ def answer(q):
                 return {"error": "lettura già in corso"}
             if not STATES[c["state"]][2]:
                 return {"error": "in questo stato il telefono non si può leggere"}
-            c["busy"] = {"label": "Avvio", "n": 0, "of": 0}
-            threading.Thread(target=recon, args=(c,), daemon=True).start()
+            start_recon(c)
             return {"device": public(c)}
     return {"error": "operazione sconosciuta"}
 
@@ -383,6 +430,9 @@ def main():
     os.umask(0o077)
     os.makedirs(CARDS, exist_ok=True)
     load()
+    if not os.path.exists(KEY):
+        os.makedirs(os.path.dirname(KEY), exist_ok=True)
+        run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "redev", "-f", KEY], 20)
     if os.path.exists(SOCK):
         os.remove(SOCK)
     srv = Server(SOCK, Handler)

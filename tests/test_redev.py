@@ -48,6 +48,7 @@ class Redev(unittest.TestCase):
         os.makedirs(redev.CARDS)
         redev.bench.clear()
         redev.ports.clear()
+        redev.hints.clear()
         put(TMP + "/bin/lsusb", "#!/bin/sh\necho iSerial 3 %s\n" % SERIAL, 0o755)
         put(TMP + "/bin/fastboot", "#!/bin/sh\necho \"$@\" >> %s/calls\ncase \"$*\" in *getvar*) echo '(bootloader) product:msm8994'"
             "; echo '(bootloader) serial:%s'; echo '(bootloader) partition-size:userdata: 0xdbf7fbe00';;"
@@ -94,8 +95,9 @@ class Redev(unittest.TestCase):
                 break
             time.sleep(0.05)
         c = self.one()
-        self.assertEqual((c["facts"]["Piattaforma"], c["facts"]["Blocco"], c["facts"]["Spazio dati"]),
-                         ("msm8994", "sbloccato", "59.0 GB"))
+        self.assertEqual((c["facts"]["Processore"]["Piattaforma"], c["facts"]["Avvio"]["Bootloader bloccato"], c["facts"]["Memoria"]["Spazio dati"]),
+                         ("msm8994", "no", "59.0 GB"))
+        self.assertEqual(redev.answer({"op": "private", "id": i}), {"private": {"Seriale USB": SERIAL}})
         d = redev.answer({"op": "device", "id": i})
         run = d["runs"][0]
         self.assertTrue(run["complete"])
@@ -114,6 +116,59 @@ class Redev(unittest.TestCase):
         for q in ({"op": "device", "id": "../.."}, {"op": "x", "id": c["id"]},
                   {"op": "file", "id": c["id"], "run": "../../x", "name": "card"}):
             self.assertIn("error", redev.answer(q))
+
+    def wait(self, i):
+        for _ in range(200):
+            if not redev.bench[i].get("busy"):
+                return
+            time.sleep(0.05)
+        self.fail("lettura mai finita")
+
+    def test_new_phone_is_read_once_by_itself(self):
+        put(TMP + "/bin/adb", """#!/bin/sh
+case "$*" in devices*) echo 'List'; echo '%s device usb:1-4 model:X';;
+*getprop*) echo '[ro.product.manufacturer]: [samsung]'; echo '[ro.product.model]: [GT-I9100]'; echo '[ro.serialno]: [%s]';;
+*iphonesubinfo*) echo "Device ID = 351234567890123";;
+*config.gz*) echo CONFIG_KEXEC=y;; esac
+""" % (SERIAL, SERIAL), 0o755)
+        plug("1-4", 8, "18d1:4ee7", "ff/42/01")
+        t = time.time()
+        redev.tick(t)
+        redev.tick(t + 5)
+        self.assertEqual(redev.answer({"op": "device", "id": self.one()["id"]})["runs"], [])	# not yet still
+        redev.tick(t + 20)
+        i = self.one()["id"]
+        self.wait(i)
+        redev.tick(t + 60)
+        self.wait(i)
+        d = redev.answer({"op": "device", "id": i})
+        self.assertEqual(len(d["runs"]), 1)	# once
+        self.assertEqual((d["device"]["brand"], d["device"]["model"]), ("samsung", "GT-I9100"))
+        self.assertEqual(d["device"]["facts"]["Avvio"]["Avvio di un kernel dalla RAM (kexec)"], "sì")
+        self.assertEqual(redev.answer({"op": "private", "id": i})["private"]["IMEI 1"], "351234567890123")
+        out = json.dumps(d) + "".join(redev.answer({"op": "file", "id": i, "run": d["runs"][0]["run"], "name": x["name"]})["text"] for x in d["runs"][0]["files"])
+        self.assertNotIn("351234567890123", out)
+        self.assertNotIn(SERIAL, out)
+
+    def test_join(self):
+        t = time.time()
+        plug("1-4", 8, "18d1:d00d", "ff/42/03")
+        redev.tick(t)
+        phone = self.one()["id"]
+        unplug("1-4")
+        redev.tick(t + 1)
+        plug("1-6", 9, "18d1:d002", "02/0d/00", serial="op2boot")	# its Linux, elsewhere: no serial
+        os.makedirs(TMP + "/sys/1-6/1-6:1.0/net/enx0200")
+        redev.tick(t + 2)
+        self.assertIn("error", redev.answer({"op": "join", "id": phone, "into": phone}))
+        self.assertEqual(redev.answer({"op": "join", "id": "porta-1_6", "into": phone})["device"]["state"], "gadget")
+        unplug("1-6")
+        redev.tick(t + 3)
+        plug("1-7", 10, "18d1:d002", "02/0d/00", serial="op2boot")	# known by its network from now on, on any port
+        os.makedirs(TMP + "/sys/1-7/1-7:1.0/net/enx0200")
+        redev.tick(t + 4000)
+        ds = redev.answer({"op": "list"})["devices"]
+        self.assertEqual([(d["id"], d["inferred"]) for d in ds], [(phone, False)])
 
     def test_every_mode(self):
         for usb, iface, state in (("04e8:685d", "02/02/01", "download"), ("04e8:685e", "ff/42/01", "adb"), ("04e8:6860", "06/01/01", "senza-adb"),
