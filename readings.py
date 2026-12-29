@@ -291,7 +291,7 @@ PARTS = {
     "tocco": ("Tocco", r"rmi4|synaptics|atmel_mxt|mxt|goodix|ft[56]\w+|himax|nvt|qt602240|melfas|stmfts|zinitix", r"touch|synaptics|goodix|mxt", r"touch|rmi4|qt602240"),
     "tasti": ("Tasti", r"gpio-keys|pwrkey|gpio_keys", r"keys|pwrkey|power", ""),
     "wifi": ("Wi-Fi", r"ath\d+k|brcmf|bcmdhd|dhd|wcn36|wlan|mt76|rtw|cnss", "", r"wlan|wifi|bcmdhd"),
-    "bluetooth": ("Bluetooth", r"hci|bluetooth|btqca|btbcm", "", r"bluetooth"),
+    "bluetooth": ("Bluetooth", r"\bhci_|bluetooth|btqca|btbcm|qca-?bt", "", r"bluetooth"),
     "modem": ("Modem", r"q6v5-mss|modem|bam-dmux|\bipa\b|cp_booster|mdm", "", r"modem|mss"),
     "audio": ("Audio", r"q6asm|q6afe|snd|wcd\d+|sbc|codec|tfa98|max98|mc1n2|wm8", "", r"codec|audio|wcd|tfa98|sound"),
     "fotocamere": ("Fotocamere", r"camss|cci|imx\d+|ov\d+|s5k|m5mo|fimc|msm_cam", "", r"camera|imx\d+|ov\d{4}|s5k|m5mo"),
@@ -301,7 +301,7 @@ PARTS = {
     "impronte": ("Impronte", r"fpc|fingerprint|\bgf_|silead|et5", r"fpc|finger", r"fpc|fingerprint"),
     "nfc": ("NFC", r"nfc|pn5\d+|nxp-nci|s3fwrn", "", r"nfc|pn5\d+"),
     "luci": ("Luci e LED", r"lpg|\bleds?|wled|flash", "", r"\bleds?\b|flash"),
-    "memoria": ("Memoria interna", r"sdhci|mmc|ufs|dw_mmc", "", ""),
+    "memoria": ("Memoria interna", r"sdhci|mmcblk|ufs|dw_mmc", "", ""),
     "termica": ("Temperature", r"tsens|thermal|tmu", "", r"tsens|temp-alarm|tmu"),
 }
 
@@ -326,7 +326,7 @@ def drivers(t):
     out = []
     for key, (label, drv, inp, dev) in PARTS.items():
         bound = list(dict.fromkeys(k for b, d, n, k in rows if k and re.search(drv, k, re.I)))
-        loose = list(dict.fromkeys((n or d) for b, d, n, k in rows if not k and dev and re.search(dev, d + " " + n, re.I)))
+        loose = list(dict.fromkeys((n or d) for b, d, n, k in rows if not k and b != "iio" and dev and re.search(dev, d + " " + n, re.I)))
         ins = [k for k in keys if inp and re.search(inp, k, re.I)]
         got = seen.get(key, True if ins else None)
         state = "attivo" if (bound or ins) and got is not False or got and not loose else "parziale" if bound or got else "manca"
@@ -344,5 +344,5 @@ def drivers(t):
     on, all_ = cores("online"), cores("possible")
     gov = has("frequenze", r"scaling_governor")
     out.append({"key": "processore", "name": "Processore", "state": "attivo" if gov and on >= all_ else "parziale",
-                "why": "%s core accesi su %s; " % (on or "?", all_ or "?") + ("frequenza regolata" if gov else "frequenza fissa: manca il driver che la regola")})
+                "why": "%s core accesi su %s previsti da questo kernel; " % (on or "?", all_ or "?") + ("frequenza regolata" if gov else "frequenza fissa: manca il driver che la regola")})
     return out

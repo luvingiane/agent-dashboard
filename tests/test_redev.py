@@ -204,11 +204,11 @@ case "$*" in devices*) echo 'List'; echo '%s device usb:1-4 model:X';;
     def test_drivers(self):
         import readings
         d = {x["key"]: x["state"] for x in readings.drivers({
-            "bus": "platform a name= driver=msm_dsi\ni2c 1-20 name=rmi4 driver=rmi4_i2c\ni2c 9-36 name=max17042 driver=\npci 0:1 name= driver=ath10k_pci\nplatform c name= driver=camss",
+            "bus": "platform a name= driver=msm_dsi\ni2c 1-20 name=rmi4 driver=rmi4_i2c\ni2c 9-36 name=max17042 driver=\npci 0:1 name= driver=ath10k_pci\nplatform c name= driver=camss\nplatform m name= driver=sdhci_msm\niio iio:device0 name=accel driver=",
             "schermo": "card0-DSI-1 connected 1080x1920", "interfacce": "3: wlan0: <UP> state UP", "fotocamere": "", "ingressi": 'N: Name="gpio-keys"',
             "frequenze": "x/cpu/online: 0-3\nx/cpu/possible: 0-7"})}
-        self.assertEqual({k: d[k] for k in ("schermo", "tocco", "wifi", "tasti", "batteria", "fotocamere", "nfc", "processore")},
-                         {"schermo": "attivo", "tocco": "attivo", "wifi": "attivo", "tasti": "attivo", "batteria": "manca", "fotocamere": "parziale", "nfc": "manca", "processore": "parziale"})
+        self.assertEqual({k: d[k] for k in ("schermo", "tocco", "wifi", "tasti", "batteria", "fotocamere", "nfc", "processore", "bluetooth", "sensori")},
+                         {"schermo": "attivo", "tocco": "attivo", "wifi": "attivo", "tasti": "attivo", "batteria": "manca", "fotocamere": "parziale", "nfc": "manca", "processore": "parziale", "bluetooth": "manca", "sensori": "manca"})
         self.assertEqual(readings.drivers({"bus": ""}), [])
 
     def test_boot_from_ram(self):
