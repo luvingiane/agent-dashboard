@@ -95,7 +95,7 @@ CLIS = {	# subscription CLIs (agent.py knows how to call them)
     "gemini": {"cmd": "gemini", "label": "Gemini CLI"},
     "vibe": {"cmd": "vibe", "label": "Mistral Vibe"},
 }
-DEFAULTS = {"title": "Agent Dashboard", "refresh_s": 3, "theme": "dark", "judge": "", "parallel": 3, "codex_in_team": False, "fallback": ["cli:codex", "cli:claude"],
+DEFAULTS = {"title": "Agent Dashboard", "refresh_s": 3, "theme": "dark", "judge": "", "parallel": 8, "codex_in_team": False, "fallback": ["cli:codex", "cli:claude"],
             "api_fallback": {"enabled": True, "cooldowns": 8, "order": ["cli:vibe", "cli:codex", "cli:claude"]},
             "cli_fallback_workdir": "",
             "workdir": "", "judge_cli_enabled": False, "cli": {k: {"enabled": False, "cmd": v["cmd"]} for k, v in CLIS.items()}}
@@ -315,13 +315,20 @@ def summary(num, name, path, done, running, prio, execs):
 def all_jobs():
     done, pr = done_set(), procs()
     prio, execs = read_json(PRIORITY, {}), read_json(TASK_MODELS, {})
-    return [summary(num, name, path, done, is_running(name, pr), prio, execs)
+    jobs = [summary(num, name, path, done, is_running(name, pr), prio, execs)
             for num, name, path in task_files()]
+    api = lambda j: not str(j["exec"]).startswith("cli:")	# noqa: E731
+    busy, slots = sum(j["state"] == "in corso" and api(j) for j in jobs), settings().get("parallel", 8)
+    for j in jobs:
+        if j["state"] == "in coda" and api(j):
+            full = str(slots) != "max" and busy >= int(slots)
+            j["why"] = "Aspetta un posto: %d occupati su %s" % (busy, slots) if full else "Parte entro un minuto"
+    return jobs
 
 
 def tpm_now():
     now, used = time.time(), 0
-    for line in read(os.path.join(LOGS, "tpm.ledger")).splitlines():
+    for line in read(os.path.join(LOGS, "tokens.ledger")).splitlines():
         parts = line.split()
         try:
             if now - float(parts[0]) < 60:
@@ -651,7 +658,7 @@ def model_inventory():
     avoid=[str(x) for x in read_json(LIMITS,{}).get("avoid_prefix",[])]
     for m in api_models():
         if any(m.startswith(p) for p in avoid):
-            state,reason="esclusa","in avoid_prefix di model-limits.json (inventava dati)"
+            state,reason="esclusa","in avoid_prefix di model-limits.json (troppo piccolo o fatto per altro)"
         elif API_STATUS_CACHE["ids"] is not None and m not in API_STATUS_CACHE["ids"]:
             if m in (API_STATUS_CACHE.get("chat") or set()):
                 state,reason="chat","solo chat: il gateway non riporta 'tools' tra i supported_parameters (gli agenti non la scelgono)"
@@ -733,7 +740,7 @@ def start_queue():
     if queue_running():
         return "coda già attiva"
     log = os.path.join(LOGS, "queue-dash-%d.log" % int(time.time()))
-    subprocess.Popen(["setsid", "nohup", "bash", QUEUE, str(settings().get("parallel", 3))], cwd=ROOT, env={**os.environ, "AGENT_DATA": G, "AGENT_EXTRA_ROOTS": os.pathsep.join(settings().get("work_roots", []))},
+    subprocess.Popen(["setsid", "nohup", "bash", QUEUE, str(settings().get("parallel", 8))], cwd=ROOT, env={**os.environ, "AGENT_DATA": G, "AGENT_EXTRA_ROOTS": os.pathsep.join(settings().get("work_roots", []))},
                      stdout=open(log, "w"), stderr=subprocess.STDOUT,
                      stdin=subprocess.DEVNULL, start_new_session=True)
     return "coda avviata"

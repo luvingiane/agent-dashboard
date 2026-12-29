@@ -149,6 +149,24 @@ class Reserve(Base):
         a.gateway_fail()
         self.assertEqual(a._reserve(100, ["m-c"], self.lim())[2], "gateway")
 
+    def test_one_agent_does_not_starve_the_others(self):
+        a = self.agent
+        lim = {**self.lim(), "default": {"tpm": 40000, "rpm": 10}}
+        # eight agents asking at once with a normal request (12k tokens): nobody waits
+        got = [a._reserve(12000, ["m-a", "m-b", "m-c"], lim)[0] for _ in range(8)]
+        self.assertEqual(got, ["m-a"] * 3 + ["m-b"] * 3 + ["m-c"] * 2)
+        # what was booked and not used comes back, and is still one request
+        a._settle(12000, 2000, "m-a")
+        self.assertEqual(a._reserve(12000, ["m-a"], lim)[0], "m-a")
+        with open(a.TPM_LEDGER) as f:
+            self.assertEqual(sum(l.split()[2] == "m-a" for l in f), 4)
+
+    def test_order_of_models(self):
+        lim = {"prefer": ["b", "a"], "then": ["z"], "avoid_prefix": ["tiny-"]}
+        self.assertEqual(self.agent.candidates(lim, {"a", "b", "c", "tiny-1", "z"}), ["b", "a", "z", "c"])
+        self.assertEqual(self.agent.candidates(lim, set()), ["auto"])
+        self.assertEqual(self.agent.candidates({"prefer": [], "avoid_prefix": []}, {"x"}), ["x"])
+
     def test_busy_waits_do_not_hand_off(self):
         a = self.agent
         a._reserve(100, ["m-a"], self.lim())

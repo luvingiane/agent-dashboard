@@ -57,7 +57,7 @@ prompt (sources, rules, what not to touch).
 | `logs/NN-name.jsonl` | the runner's log: one line per step (time, model, tokens, message, tool call) |
 | `logs/NN-name.out` | stdout/stderr of the run |
 | `review/` | reviews |
-| `logs/tpm.ledger` | shared token budget |
+| `logs/tokens.ledger` | shared token budget |
 
 ## Requirements
 

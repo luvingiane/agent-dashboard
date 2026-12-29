@@ -350,7 +350,8 @@ def compact(messages, keep=4, short=200):
 
 # Token budget. Two limits, both over a sliding minute and shared by every
 # agent process through one ledger file ("time tokens model" lines):
-#  - the owner's cap on all agents together: TPM_LIMIT (AGENT_TPM_LIMIT, 0 = off)
+#  - a guard on all agents together, for the gateway: TPM_LIMIT (AGENT_TPM_LIMIT, 0 = off).
+#    Keep it far above one request (~12k tokens): at 30000 all agents shared two requests a minute
 #  - each model's own limit (tokens and requests per minute), from
 #    model-limits.json next to this file, overridden by what the runner
 #    learned from rate-limit errors (gemini/logs/model-limits.learned.json).
@@ -358,8 +359,8 @@ def compact(messages, keep=4, short=200):
 # preference list that the gateway reports ready, that supports tool calls and
 # that has room right now. So the agents fill each model up to its limit and
 # move on to the next one instead of waiting on a rate-limited router.
-TPM_LIMIT = int(os.environ.get("AGENT_TPM_LIMIT", "30000"))
-TPM_LEDGER = os.path.abspath(os.environ.get("AGENT_TPM_LEDGER", os.path.join(GEMINI, "logs", "tpm.ledger")))
+TPM_LIMIT = int(os.environ.get("AGENT_TPM_LIMIT", "200000"))
+TPM_LEDGER = os.path.abspath(os.environ.get("AGENT_TPM_LEDGER", os.path.join(GEMINI, "logs", "tokens.ledger")))
 LIMITS_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "model-limits.json")
 LEARNED_FILE = os.path.join(GEMINI, "logs", "model-limits.learned.json")
 MODELS_CACHE = os.path.abspath(os.environ.get("AGENT_MODELS_CACHE", os.path.join(GEMINI, "logs", "models.cache.json")))
@@ -398,7 +399,7 @@ def limits():
     with learned values and cooldowns ("until") merged in."""
     base = _json_load(LIMITS_FILE, {})
     out = {"default": base.get("default", {"tpm": 7000, "rpm": 10}),
-           "prefer": base.get("prefer", []), "models": dict(base.get("models", {})),
+           "prefer": base.get("prefer", []), "then": base.get("then", []), "models": dict(base.get("models", {})),
            "avoid_prefix": [str(x) for x in base.get("avoid_prefix", [])]}
     now = time.time()
     for mid, v in _json_load(LEARNED_FILE, {}).items():
@@ -503,10 +504,15 @@ def _write(f, rows):
     f.writelines(f"{t:.1f} {n} {mid}\n" for t, n, mid in rows)
 
 
-def _ledger_add(n, mid):
+def _settle(booked, used, mid):
+    """Put the tokens really used in place of the booked ones: same request, so it is not counted twice."""
     with _locked(TPM_LEDGER) as f:
-        now = time.time()
-        _write(f, _rows(f, now) + [(now, n, mid)])
+        rows = _rows(f, time.time())
+        for i in range(len(rows) - 1, -1, -1):
+            if rows[i][1:] == (booked, mid):
+                rows[i] = (rows[i][0], used, mid)
+                break
+        _write(f, rows)
 
 
 def _reserve(estimate, candidates, lim):
@@ -712,6 +718,15 @@ def handoff_to_cli(num, name, model, log):
     return picked
 
 
+def candidates(lim, ready):
+    """Models to try for "auto", best first: the preferred ones, then "then", then any other ready one.
+    The router ("auto") only when the list is not known: it may pick a model too small for the work."""
+    order = {m: i for i, m in enumerate(lim["prefer"] + [m for m in lim.get("then", []) if m not in lim["prefer"]])}
+    avoid = tuple(lim.get("avoid_prefix", []))
+    return sorted((m for m in ready if m in order or not m.startswith(avoid)),
+                  key=lambda m: (order.get(m, len(order)), m)) or ["auto"]
+
+
 def call(key, model, messages, tools, log=None, cooldown_limit=0, max_wait=0):
     # model: "auto", one model id, or a list of ids to rotate on (reviewers)
     pool = [m for m in model] if isinstance(model, (list, tuple)) else None
@@ -731,17 +746,13 @@ def call(key, model, messages, tools, log=None, cooldown_limit=0, max_wait=0):
             ready = ready_models(key)
             cands = [m for m in TEAM if m in ready] or list(TEAM)
         elif model == "auto":
-            ready = ready_models(key)
-            avoid=lim.get("avoid_prefix",[])
-            cands = [m for m in lim["prefer"] if m in ready] + [m for m in sorted(ready) if m not in lim["prefer"] and not any(m.startswith(p) for p in avoid)] + ["auto"]
+            cands = candidates(lim, ready_models(key))
         else:
             ml = model_limit(lim, model)
             if ml.get("until", 0) - time.time() > 300:
                 # fixed model in a long cooldown (task 228): fall back to the
                 # automatic rotation instead of waiting for the reset
-                ready = ready_models(key)
-                avoid = lim.get("avoid_prefix", [])
-                cands = [m for m in lim["prefer"] if m in ready] + [m for m in sorted(ready) if m not in lim["prefer"] and not any(m.startswith(p) for p in avoid)] + ["auto"]
+                cands = candidates(lim, ready_models(key))
             else:
                 cands = [model]
         cands = [m for m in cands if m not in SKIP] or cands
@@ -832,8 +843,7 @@ def call(key, model, messages, tools, log=None, cooldown_limit=0, max_wait=0):
                 out = {"choices": [{"message": message}],
                        "usage": usage, "model": chunk_model or mid, "_picked": mid}
                 used = int((usage or {}).get("total_tokens") or estimate)
-                if used > estimate:
-                    _ledger_add(used - estimate, mid)
+                _settle(estimate, used, mid)
                 gateway_ok()
                 CD_WAITS["n"] = 0
                 CD_WAITS.pop("since", None)
@@ -841,8 +851,7 @@ def call(key, model, messages, tools, log=None, cooldown_limit=0, max_wait=0):
             if r.status_code == 200:
                 out = r.json()
                 used = int((out.get("usage") or {}).get("total_tokens") or estimate)
-                if used > estimate:	# booked too little: add the rest
-                    _ledger_add(used - estimate, mid)
+                _settle(estimate, used, mid)
                 out["_picked"] = mid
                 gateway_ok()
                 CD_WAITS["n"] = 0

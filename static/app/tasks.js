@@ -29,7 +29,7 @@ function Row({j,on}){
     <i class=${"dot dot--"+STATE[j.state][0]} title=${STATE[j.state][1]}></i>
     <span class="row__t">${titleOf(j)}</span>
     <span class="row__m"><b>${j.num}</b>${j.prio===2&&html`<${Icon} n="up" class="bad" title="Priorità alta"/>`}${j.prio===0&&html`<${Icon} n="down" title="Priorità bassa"/>`}
-      ${j.reviewing?html`<span>In revisione</span>`:v?html`<span class=${v[0]}><${Icon} n=${v[2]}/>${v[1]}</span>`:j.state==="in corso"?html`<span>${num(j.steps)} passi</span>`:j.state!=="fatto"&&html`<span>${STATE[j.state][1]}</span>`}
+      ${j.reviewing?html`<span>In revisione</span>`:v?html`<span class=${v[0]}><${Icon} n=${v[2]}/>${v[1]}</span>`:j.state==="in corso"?html`<span>${num(j.steps)} passi</span>`:j.state!=="fatto"&&html`<span>${j.why||STATE[j.state][1]}</span>`}
       ${j.repeated&&html`<${Icon} n="refresh" title="Rilanciato"/>`}<span class="row__end">${m&&html`<${Logo} m=${m}/>`}${ago(j.end)}</span></span></a></li>`}
 
 /* --- conversation --- */

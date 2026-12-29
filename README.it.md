@@ -57,7 +57,7 @@ prompt di sistema (sorgenti, regole, cosa non toccare).
 | `logs/NN-nome.jsonl` | il log del runner: una riga per passo (ora, modello, token, messaggio, strumento) |
 | `logs/NN-nome.out` | stdout/stderr dell'esecuzione |
 | `review/` | revisioni |
-| `logs/tpm.ledger` | budget di token condiviso |
+| `logs/tokens.ledger` | budget di token condiviso |
 
 ## Requisiti
 

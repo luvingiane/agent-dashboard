@@ -1,6 +1,9 @@
 {
- "_note": "Per-model limits for agent.py (tokens and requests per minute). Estimates from the providers' free tiers, not read from FreeLLMAPI (it does not publish them); a 429 lowers a model's tpm in gemini/logs/model-limits.learned.json (never below 4000). 'prefer' is the order the runner tries models in with --model auto; the models the gateway reports ready are appended after it, minus 'avoid_prefix'; 'auto' (the router) is always the last resort. 'avoid_prefix' is empty since 30/10 (task 228): the mistral/devstral/ministral/codestral/voxtral families are back in the pool on purpose — the strict rules in cli-rules.md (23-25) plus the automatic SCARTATO -> rework loop are the guardrail now, instead of a hard exclusion.",
- "default": {"tpm": 7000, "rpm": 10},
+ "_note": "Per-model limits for agent.py (tokens and requests per minute). Starting guesses: a 429 rests the model and lowers its tpm in logs/model-limits.learned.json for 6 hours (never below 4000). Keep the default well above one request (~12k tokens). 'prefer' is the order the runner tries models in with --model auto, and who may review whom; 'then' comes after it, then any other ready model. 'avoid_prefix' leaves out models too small or made for something else (role play, safety filters, speech). The mistral families stay in on purpose, last.",
+ "default": {
+  "tpm": 40000,
+  "rpm": 10
+ },
  "prefer": [
   "qwen3.8-flash-next",
   "agnes-2.5-flash",
@@ -12,10 +15,53 @@
   "gpt-oss-120b",
   "qwen3.8-omni-flash"
  ],
- "avoid_prefix": [],
+ "then": [
+  "qwen3.8-flash",
+  "deepseek-v4-flash-0731",
+  "glm-5.3-flash",
+  "minimax-m3",
+  "mistral-large-4",
+  "gemini-3.6-flash",
+  "gemini-3.5-flash",
+  "nemotron-3.5-super-vl",
+  "qwen3.7-flash",
+  "glm-4.7-flash",
+  "minimax-m2.7",
+  "north-mini-code",
+  "command-a-2",
+  "qwen3-coder-30b-a3b-instruct",
+  "gemma-4-31b",
+  "mistral-code"
+ ],
+ "avoid_prefix": [
+  "huggingface-",
+  "allam",
+  "gemma-2-",
+  "gemma-3-",
+  "llama-3.2-",
+  "llama-prompt-guard",
+  "gpt-oss-safeguard",
+  "nemotron-3.5-content-safety",
+  "orenguteng",
+  "oumiai",
+  "hermes-4-14b",
+  "voxtral",
+  "qwen2.5-7b",
+  "phi-4",
+  "command-r"
+ ],
  "models": {
-  "gemini-3.8-flash":   {"tpm": 200000, "rpm": 8},
-  "gemini-3.7-flash":   {"tpm": 200000, "rpm": 8},
-  "gpt-oss-120b":       {"tpm": 7000, "rpm": 25}
+  "gemini-3.8-flash": {
+   "tpm": 200000,
+   "rpm": 8
+  },
+  "gemini-3.7-flash": {
+   "tpm": 200000,
+   "rpm": 8
+  },
+  "gpt-oss-120b": {
+   "tpm": 7000,
+   "rpm": 25
+  }
  }
 }
