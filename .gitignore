@@ -7,3 +7,12 @@ docker/known_hosts
 .env
 secrets/
 *.new
+# solo locali: istruzioni, dati e note private (la repo è pubblica)
+/AGENTS.md
+/CLAUDE.md
+/MASTER-MISTRAL.md
+/agents/
+/backups/
+/compose.yml
+/compose.override.yml
+/docs/PIANO-REVERSE-ENGINEERING.md
