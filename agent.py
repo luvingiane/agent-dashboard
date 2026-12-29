@@ -50,7 +50,7 @@ HOME = os.path.abspath(os.environ.get("AGENT_HOME", os.path.expanduser("~")))
 ROOT = os.path.abspath(os.environ.get("AGENT_WORKDIR", os.getcwd()))
 GEMINI = os.path.abspath(os.environ.get("AGENT_DATA", os.path.join(ROOT, "agents")))
 API = os.environ.get("AGENT_API_URL", "http://127.0.0.1:8080/v1/chat/completions")
-OUT_CAP = 2500
+OUT_CAP = int(os.environ.get("AGENT_OUT_CAP", "7000"))	# 2500 cut a 150-line read in half: reports came back full of "to be verified"
 
 SYSTEM = f"""Agent. You work on the project in {ROOT}.
 Rules:
