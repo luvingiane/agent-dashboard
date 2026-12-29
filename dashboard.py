@@ -39,6 +39,8 @@ import select
 import signal
 import socket
 import urllib.request
+
+import phones
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -63,6 +65,7 @@ TASK_EFFORT = os.path.join(G, "task-effort.json")
 TASK_STEPS = os.path.join(G, "task-steps.json")	# max steps per task (agent.py --max-steps)
 PROJECTS_FILE = os.path.join(G, "projects.json")
 TASK_PROJECTS = os.path.join(G, "task-projects.json")
+TASK_DEVICES = os.path.join(G, "task-devices.json")	# task -> phone (redev.py id)
 CHAT_RUNS = {}
 CHAT_LOCKS = {}
 RUN_PROCS = {}
@@ -304,7 +307,7 @@ def summary(num, name, path, done, running, prio, execs):
             "prio": int(prio.get(str(num), 1)), "exec": execs.get(str(num), "auto"),
             "last_model": next((e.get("picked") or e.get("model") for e in reversed(ev) if e.get("msg")), ""),
             "max_steps": int(read_json(TASK_STEPS, {}).get(str(num), STEPS_DEFAULT)),
-            "effort": read_json(TASK_EFFORT, {}).get(str(num), "")}
+            "effort": read_json(TASK_EFFORT, {}).get(str(num), ""), "device": read_json(TASK_DEVICES, {}).get(str(num), "")}
 
 
 def all_jobs():
@@ -753,7 +756,16 @@ def set_task(num, prio=None, exe=None, effort=None):
         write_json(TASK_EFFORT, e)
 
 
-def new_task(title, body, prio=1, exe="auto", project=""):
+def set_device(num, device):
+    m = read_json(TASK_DEVICES, {})
+    if device:
+        m[str(num)] = re.sub(r"[^a-z0-9_-]", "", device)[:60]
+    else:
+        m.pop(str(num), None)
+    write_json(TASK_DEVICES, m)
+
+
+def new_task(title, body, prio=1, exe="auto", project="", device=""):
     nums = [n for n, _, _ in task_files()]
     num = (max(nums) + 1) if nums else 1
     slug = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")[:40] or "compito"
@@ -761,6 +773,8 @@ def new_task(title, body, prio=1, exe="auto", project=""):
     with open(path, "w") as f:
         f.write("# Compito %d — %s\n%s\n" % (num, title.strip(), body.strip()))
     set_task(num, prio, exe)
+    if device:
+        set_device(num, device)
     if project:
         projects=project_list()
         canonical=next((p["id"] for p in projects if project in (p["id"],p["name"])),"")
@@ -1330,6 +1344,32 @@ def run_master(rid, project, executor, prompt, effort=""):
 
 WEB = os.path.join(HERE, "static", "app")	# the page: plain ES modules, nothing to build
 REDEV_SOCK = os.environ.get("REDEV_SOCK", "/run/redev/sock")
+MEDIA = os.path.join(G, "device-media")	# photos of the phone models
+
+
+def with_media(d):
+    """A phone's card plus the commercial name and photo of its model."""
+    d["media"] = phones.media(d, MEDIA)
+    return d
+
+
+def generate_tasks(dev, goal, top):
+    """The AI writes tasks for a phone from its latest readings (phones.py)."""
+    run = next((r for r in dev["runs"] if r.get("files")), None)
+    reads = {f["name"]: redev(op="file", id=dev["device"]["id"], run=run["run"], name=f["name"]).get("text", "")
+             for f in run["files"] if f["ok"] and f["name"] in phones.USEFUL} if run else {}
+    d = with_media(dev["device"])
+    d["title"] = d["name"] or d["media"].get("title") or ""
+    mine = read_json(TASK_DEVICES, {})
+    old = [title_of(read(p, 300), n) for num, n, p in task_files() if mine.get(str(num)) == d["id"]]
+
+    def create(title, body):
+        num = new_task(title, body, device=d["id"])[0]
+        steps = read_json(TASK_STEPS, {})
+        steps[str(num)] = 60
+        write_json(TASK_STEPS, steps)
+        return num
+    phones.generate(d, reads, old, goal, top, G, create)
 
 
 def redev(**q):
@@ -1379,10 +1419,23 @@ class H(BaseHTTPRequestHandler):
         if path.startswith("/api/") and not self.pin_ok():
             return self.js(403, {"error": "pin"})
         if path == "/api/devices":
-            return self.js(200, redev(op="list"))
+            d = redev(op="list")
+            for x in d.get("devices", []):
+                with_media(x)
+            return self.js(200, d)
+        m = re.fullmatch(r"/api/device-photo/([a-z0-9-]{1,60}\.(?:jpeg|png|webp))", path)
+        if m:
+            try:
+                with open(os.path.join(MEDIA, m.group(1)), "rb") as f:
+                    return self.send(200, f.read(), "image/" + m.group(1).rsplit(".", 1)[1])
+            except OSError:
+                return self.js(404, {"error": "not found"})
         m = re.fullmatch(r"/api/device/([a-z0-9_-]{1,60})(?:/(\d{8}-\d{6})/([a-z]{1,30}))?", path)
         if m:
             d = redev(op="file", id=m.group(1), run=m.group(2), name=m.group(3)) if m.group(2) else redev(op="device", id=m.group(1))
+            if "device" in d:
+                with_media(d["device"])
+                d["gen"] = phones.gen.get(m.group(1))
             return self.js(404 if "error" in d else 200, d)
         if path == "/api/jobs":
             j = all_jobs()
@@ -1539,15 +1592,31 @@ class H(BaseHTTPRequestHandler):
                     try: proc.send_signal(signal.SIGTERM)
                     except OSError: pass
                 return self.js(200,{"status":"stop richiesto"})
-            if self.path in ("/api/device/recon", "/api/device/name"):
-                d = redev(op=self.path.rsplit("/", 1)[1], id=str(body.get("id", "")), name=str(body.get("name", "")))
+            if self.path in ("/api/device/recon", "/api/device/name", "/api/device/join", "/api/device/private"):
+                d = redev(op=self.path.rsplit("/", 1)[1], id=str(body.get("id", "")), name=str(body.get("name", "")), into=str(body.get("into", "")))
+                if self.path == "/api/device/join" and "error" not in d:	# its tasks follow it
+                    m = read_json(TASK_DEVICES, {})
+                    write_json(TASK_DEVICES, {n: body["into"] if x == body["id"] else x for n, x in m.items()})
                 return self.js(409 if "error" in d else 200, d)
+            if self.path == "/api/device/generate":
+                i = str(body.get("id", ""))
+                if (phones.gen.get(i) or {}).get("state") == "lavora":
+                    return self.js(409, {"error": "la generazione è già in corso"})
+                dev = redev(op="device", id=i)
+                if "error" in dev:
+                    return self.js(409, dev)
+                phones.gen[i] = {"state": "lavora", "text": "Avvio", "tasks": []}
+                threading.Thread(target=generate_tasks, args=(dev, str(body.get("goal", ""))[:1500], max(1, min(15, int(body.get("max") or 8)))), daemon=True).start()
+                return self.js(202, phones.gen[i])
             if self.path == "/api/new":
                 title, text = str(body.get("title", "")).strip(), str(body.get("body", "")).strip()
                 if not title or not text:
                     return self.js(400, {"error": "servono titolo e istruzioni"})
-                num, res = new_task(title, text, int(body.get("prio", 1)), str(body.get("exec", "auto")), str(body.get("project", "")))
+                num, res = new_task(title, text, int(body.get("prio", 1)), str(body.get("exec", "auto")), str(body.get("project", "")), str(body.get("device", "")))
                 return self.js(200, {"num": num, "result": res})
+            if self.path == "/api/task-device":
+                set_device(int(body["num"]), str(body.get("device", "")))
+                return self.js(200, {"result": "ok"})
             if self.path == "/api/correct":
                 text = str(body.get("text", "")).strip()
                 if not text:

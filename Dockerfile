@@ -7,7 +7,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends git bubblewrap 
     && mkdir -p /data /workspace && chown agent:agent /data /workspace /home/agent
 WORKDIR /app
 COPY dashboard.py agent.py queue.sh pending.py team.py cli-run.sh cli-chat.py remote-worker.py watchdog.py \
-     make-review-task.py vibe-events.py vibe-quota.py ./
+     make-review-task.py vibe-events.py vibe-quota.py phones.py ./
 COPY static ./static
 COPY keyring ./keyring
 COPY model-limits.json cli-rules.md docker/entrypoint.sh ./

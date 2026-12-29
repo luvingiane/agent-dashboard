@@ -4,22 +4,24 @@ import {html,useState,useEffect,useLayoutEffect,useRef,useMemo,usePoll,api,act,t
 const STATE={"in corso":["run","In corso"],"in coda":["wait","In coda"],fermo:["stop","Fermo"],fatto:["done","Fatto"]};
 const VERDICT={OK:["ok","Verificato","checks"],CORRETTO:["ok","Corretto","checks"],SCARTATO:["bad","Scartato","close"]};
 const SORTS={"num-desc":["Più recenti",(a,b)=>b.num-a.num],"num-asc":["Più vecchi",(a,b)=>a.num-b.num],"end-desc":["Ultima attività",(a,b)=>(b.end||0)-(a.end||0)],title:["Titolo",(a,b)=>titleOf(a).localeCompare(titleOf(b))]};
+export const phoneName=d=>d.name||d.media?.title||d.model||"Telefono "+(d.serial||d.port);
 const RANK={"in corso":0,"in coda":1};
 
-function List({jobs,sel,onNew}){
-  const [q,setQ]=useState(""),[f,setF]=useState(store.get("filter","tutti")),[sort,setSort]=useState(store.get("sort2","num-desc"));
+function List({jobs,sel,onNew,devices}){
+  const [q,setQ]=useState(""),[f,setF]=useState(store.get("filter","tutti")),[sort,setSort]=useState(store.get("sort2","num-desc")),[dev,setDev]=useState(store.get("device",""));
   const all=jobs.data?.jobs||[],count=useMemo(()=>{const c={};all.forEach(j=>c[j.state]=(c[j.state]||0)+1);return c},[all]);
   const shown=useMemo(()=>{const w=q.toLowerCase().split(/\s+/).filter(Boolean),by=(SORTS[sort]||SORTS["num-desc"])[1];
-    return all.filter(j=>(f==="tutti"||j.state===f)&&w.every(x=>(j.num+" "+j.title).toLowerCase().includes(x)))
-      .sort((a,b)=>(RANK[a.state]??2)-(RANK[b.state]??2)||(a.state==="in coda"&&b.state==="in coda"?b.prio-a.prio:0)||by(a,b))},[all,q,f,sort]);
+    return all.filter(j=>(f==="tutti"||j.state===f)&&(!dev||(j.device||"-")===dev)&&w.every(x=>(j.num+" "+j.title).toLowerCase().includes(x)))
+      .sort((a,b)=>(RANK[a.state]??2)-(RANK[b.state]??2)||(a.state==="in coda"&&b.state==="in coda"?b.prio-a.prio:0)||by(a,b))},[all,q,f,sort,dev]);
   const pick=v=>{setF(v);store.set("filter",v)};
   return html`<section class="list" aria-label="Elenco dei compiti">
     <header class="list__head"><h1>Compiti</h1><${Btn} icon="add" kind="primary" onClick=${onNew}>Nuovo<//></header>
     <div class="list__tools"><input class="field" type="search" placeholder="Filtra per titolo o numero" aria-label="Filtra i compiti" value=${q} onInput=${e=>setQ(e.target.value)}/>
-      <${Select} value=${sort} aria-label="Ordine" options=${Object.entries(SORTS).map(([k,v])=>[k,v[0]])} onChange=${v=>{setSort(v);store.set("sort2",v)}}/></div>
+      <${Select} value=${sort} aria-label="Ordine" options=${Object.entries(SORTS).map(([k,v])=>[k,v[0]])} onChange=${v=>{setSort(v);store.set("sort2",v)}}/>
+      ${devices.length>0&&html`<${Select} value=${dev} aria-label="Telefono" options=${[["","Tutti i telefoni"],...devices.map(d=>[d.id,phoneName(d)]),["-","Senza telefono"]]} onChange=${v=>{setDev(v);store.set("device",v)}}/>`}</div>
     <div class="chips" role="group" aria-label="Stato">${["tutti",...Object.keys(STATE)].map(k=>html`<button key=${k} type="button" aria-pressed=${f===k?"true":"false"} onClick=${()=>pick(k)}>${k==="tutti"?"Tutti":STATE[k][1]}<small>${k==="tutti"?all.length:count[k]||0}</small></button>`)}</div>
     <div class="list__body"><${Loaded} p=${jobs} n=${8} h=${58}>${()=>shown.length?html`<ul>${shown.map(j=>html`<${Row} key=${j.num} j=${j} on=${j.num===sel}/>`)}</ul>`
-      :html`<${Empty} icon="tasks" title=${all.length?"Nessun compito con questo filtro":"Ancora nessun compito"}>${all.length?html`<${Btn} onClick=${()=>{setQ("");pick("tutti")}}>Mostra tutti<//>`:html`<${Btn} kind="primary" icon="add" onClick=${onNew}>Crea il primo<//>`}<//>`}<//></div></section>`}
+      :html`<${Empty} icon="tasks" title=${all.length?"Nessun compito con questo filtro":"Ancora nessun compito"}>${all.length?html`<${Btn} onClick=${()=>{setQ("");pick("tutti");setDev("");store.set("device","")}}>Mostra tutti<//>`:html`<${Btn} kind="primary" icon="add" onClick=${onNew}>Crea il primo<//>`}<//>`}<//></div></section>`}
 
 function Row({j,on}){
   const v=VERDICT[j.kind],m=j.last_model||Object.entries(j.models).sort((a,b)=>b[1]-a[1])[0]?.[0]||(j.exec!=="auto"?j.exec:"");
@@ -91,7 +93,7 @@ function Composer({num:n,reload}){
     <button class="btn btn--primary btn--icon" data-icon="send" title="Invia (Ctrl+Invio)" aria-label="Invia la correzione" disabled=${!v.trim()||busy}></button></form>`}
 
 /* --- details --- */
-function Info({det,conf,reload}){
+function Info({det,conf,reload,devices}){
   const s=det.summary,run=s.state==="in corso",[again,setAgain]=useState(false),[projects,setProjects]=useState(null);
   const set=(body,ok)=>act(()=>api("task",{num:s.num,...body}),ok).then(reload);
   const models=Object.entries(s.models).sort((a,b)=>b[1]-a[1]),max=models[0]?.[1]||1;
@@ -102,6 +104,7 @@ function Info({det,conf,reload}){
     <div class="group"><label class="opt"><span>Priorità</span><${Select} value=${s.prio} options=${PRIO} onChange=${v=>set({prio:+v},"Priorità salvata")}/></label>
       <label class="opt"><span>Esecutore</span><${Select} value=${s.exec} options=${executors(conf,s.exec)} onChange=${v=>set({exec:v,effort:""},"Esecutore salvato")}/></label>
       ${efforts(s.exec).length>1&&html`<label class="opt"><span>Impegno</span><${Select} value=${s.effort} options=${efforts(s.exec)} onChange=${v=>set({exec:s.exec,effort:v},"Impegno salvato")}/></label>`}
+      <label class="opt"><span>Telefono</span><${Select} value=${s.device} options=${[["","Nessuno"],...devices.map(d=>[d.id,phoneName(d)])]} onChange=${v=>act(()=>api("task-device",{num:s.num,device:v}),"Telefono salvato").then(reload)}/></label>
       <div class="opt"><span>Progetto</span>${projects?html`<${Select} aria-label="Progetto" value=${det.project?.name||""} options=${[["","Nessuno"],...projects.map(p=>[p.name,p.name])]} onChange=${v=>act(()=>api("task-project",{num:s.num,project:v}),"Progetto salvato").then(reload)}/>`
         :html`<${Btn} kind="flat" onClick=${()=>act(async()=>setProjects((await api("projects")).projects))}>${det.project?.name||"Assegna"}<//>`}</div></div>
     <div class="actions">${run?html`<${Btn} icon="refresh" onClick=${restart}>Riavvia<//>`:html`<${Btn} icon="refresh" onClick=${()=>setAgain(true)}>Riprova<//>`}<${Btn} icon="trash" kind="danger" onClick=${kill}>Elimina<//></div>
@@ -127,7 +130,7 @@ function Logs({n,running}){
   return html`<div class="tools"><input class="field" type="search" placeholder="Cerca nel log" aria-label="Cerca nel log" value=${q} onInput=${e=>setQ(e.target.value)}/><${Btn} icon="warning" label="Solo errori" aria-pressed=${bad?"true":"false"} onClick=${()=>setBad(!bad)}/><${Btn} icon="copy" label="Copia" onClick=${copy}/><${Btn} icon="download" label="Scarica" onClick=${save}/></div>
     <${Loaded} p=${p} n=${6} h=${18}>${()=>html`<div class="log" tabindex="0" aria-label="Log">${hit.slice(-2000).map((r,i)=>html`<div key=${i} class=${r.bad&&"bad"}>${r.t.slice(0,3000)}</div>`)}${!hit.length&&"Nessuna riga."}</div>${hit.length>2000&&html`<p class="muted">Ultime 2000 righe su ${hit.length}. Scarica per averle tutte.</p>`}`}<//>`}
 
-function Detail({n,conf,every,jobs}){
+function Detail({n,conf,every,jobs,devices}){
   const live=jobs.data?.jobs.find(j=>j.num===n),busy=live&&["in corso","in coda"].includes(live.state);
   const p=usePoll("job/"+n,busy?every:15000),[side,setSide]=useState(store.get("side","1")==="1"&&innerWidth>1180),[tab,setTab]=useState("info");
   const seen=useRef();useEffect(()=>{if(live&&seen.current&&seen.current!==live.state)p.reload();seen.current=live?.state},[live?.state]);
@@ -135,26 +138,26 @@ function Detail({n,conf,every,jobs}){
   if(!det)return html`<section class="work"><header class="work__head"><a class="btn btn--icon btn--flat back" data-icon="back" href="#/compiti" aria-label="Torna all'elenco"></a></header>${p.loading?html`<div class="talk"><div class="talk__in"><${Skeleton} n=${5} h=${70}/></div></div>`:html`<${Empty} icon="search" title="Compito non disponibile">${p.error==="Errore 404"?"Il compito "+n+" non esiste più.":p.error}<//>`}</section>`;
   const v=VERDICT[s.kind],st=STATE[s.state];
   return html`<section class="work"><header class="work__head"><a class="btn btn--icon btn--flat back" data-icon="back" href="#/compiti" aria-label="Torna all'elenco"></a>
-      <div><h2>${titleOf(s)}</h2><p><i class=${"dot dot--"+st[0]}></i>${st[1]}<span>Compito ${s.num}</span>${v&&html`<${Pill} kind=${v[0]==="bad"?"danger":"success"} icon=${v[2]}>${v[1]}<//>`}${s.reviewing&&html`<${Pill}>In revisione<//>`}
+      <div><h2>${titleOf(s)}</h2><p><i class=${"dot dot--"+st[0]}></i>${st[1]}<span>Compito ${s.num}</span>${s.device&&devices.some(d=>d.id===s.device)&&html`<a class="pill" href=${"#/dispositivi/"+s.device}><${Icon} n="phone"/>${phoneName(devices.find(d=>d.id===s.device))}</a>`}${v&&html`<${Pill} kind=${v[0]==="bad"?"danger":"success"} icon=${v[2]}>${v[1]}<//>`}${s.reviewing&&html`<${Pill}>In revisione<//>`}
         ${s.wait&&html`<${Pill} kind="warning" icon="clock">${s.wait.model} libero alle ${clock(s.wait.until)}<//>`}${s.parked&&html`<${Pill} kind="danger">Fermato dopo troppi tentativi<//>`}${s.stale&&html`<${Pill} kind="danger">Senza attività da ${ago(s.end).replace(" fa","")}<//>`}</p></div>
       <${Btn} icon="panel" label=${side?"Nascondi i dettagli":"Mostra i dettagli"} aria-pressed=${side?"true":"false"} onClick=${()=>show(!side)}/></header>
     ${p.error&&html`<${Problem} text=${p.error} retry=${p.reload}/>`}
     <${Conversation} key=${n} det=${det} running=${s.state==="in corso"}/><${Composer} key=${"c"+n} num=${n} reload=${reload}/></section>
     ${side&&html`<div class="veil" onClick=${()=>show(false)}></div><aside class="side" aria-label="Dettagli del compito"><div class="side__top"><${Tabs} label="Dettagli" value=${tab} onChange=${setTab} tabs=${[["info","Dettagli"],["report","Report",det.reports.length],["review","Revisione"],["log","Log"]]}/><${Btn} class="side__x" kind="flat" icon="close" label="Chiudi" onClick=${()=>show(false)}/></div>
-      <div class="side__body" role="tabpanel">${tab==="info"?html`<${Info} det=${det} conf=${conf.data} reload=${reload}/>`:tab==="report"?html`<${Reports} list=${det.reports}/>`:tab==="review"?html`<${Review} r=${det.review}/>`:html`<${Logs} n=${n} running=${s.state==="in corso"}/>`}</div></aside>`}`}
+      <div class="side__body" role="tabpanel">${tab==="info"?html`<${Info} det=${det} conf=${conf.data} reload=${reload} devices=${devices}/>`:tab==="report"?html`<${Reports} list=${det.reports}/>`:tab==="review"?html`<${Review} r=${det.review}/>`:html`<${Logs} n=${n} running=${s.state==="in corso"}/>`}</div></aside>`}`}
 
-export function Tasks({jobs,conf,arg,every,onNew}){
+export function Tasks({jobs,conf,arg,every,onNew,devices}){
   const n=+arg||0;
-  return html`<div class=${cx("tasks",n&&"tasks--open")}><${List} jobs=${jobs} sel=${n} onNew=${onNew}/>${n?html`<${Detail} key=${n} n=${n} conf=${conf} every=${every} jobs=${jobs}/>`:html`<section class="work work--none"><${Empty} icon="chat" title="Scegli un compito">Qui trovi la conversazione con l'agente, i report e la revisione.<//></section>`}</div>`}
+  return html`<div class=${cx("tasks",n&&"tasks--open")}><${List} jobs=${jobs} sel=${n} onNew=${onNew} devices=${devices}/>${n?html`<${Detail} key=${n} n=${n} conf=${conf} every=${every} jobs=${jobs} devices=${devices}/>`:html`<section class="work work--none"><${Empty} icon="chat" title="Scegli un compito">Qui trovi la conversazione con l'agente, i report e la revisione.<//></section>`}</div>`}
 
-export function NewTask({conf,onClose,onDone,project}){
-  const [f,setF]=useState({title:"",body:"",cat:"",prio:1,exec:"auto",project:project||""}),[ps,setPs]=useState([]),[busy,setBusy]=useState(false),up=k=>e=>{const v=e?.target?e.target.value:e;setF(o=>({...o,[k]:v}))};
+export function NewTask({conf,onClose,onDone,project,device,devices=[]}){
+  const [f,setF]=useState({title:"",body:"",cat:"",prio:1,exec:"auto",project:project||"",device:device||devices.find(d=>d.present)?.id||""}),[ps,setPs]=useState([]),[busy,setBusy]=useState(false),up=k=>e=>{const v=e?.target?e.target.value:e;setF(o=>({...o,[k]:v}))};
   useEffect(()=>{if(!project)api("projects").then(d=>setPs(d.projects)).catch(()=>{})},[]);
-  const send=async e=>{e.preventDefault();setBusy(true);const r=await act(()=>api("new",{title:f.title,body:(f.cat.trim()?"Categoria: "+f.cat.trim()+"\n\n":"")+f.body,prio:+f.prio,exec:f.exec,project:f.project}),r=>`Compito ${r.num} creato`);setBusy(false);if(r)onDone(r.num)};
+  const send=async e=>{e.preventDefault();setBusy(true);const r=await act(()=>api("new",{title:f.title,body:(f.cat.trim()?"Categoria: "+f.cat.trim()+"\n\n":"")+f.body,prio:+f.prio,exec:f.exec,project:f.project,device:f.device}),r=>`Compito ${r.num} creato`);setBusy(false);if(r)onDone(r.num)};
   return html`<${Dialog} title="Nuovo compito" wide onClose=${onClose}><form onSubmit=${send}>
     <label class="form">Titolo<input class="field" required maxlength="160" autofocus value=${f.title} onInput=${up("title")}/></label>
     <label class="form">Istruzioni<textarea class="field" rows="9" required value=${f.body} onInput=${up("body")} placeholder="Cosa deve fare l'agente, con quali fonti e quale report deve scrivere"></textarea></label>
-    <div class="two">${!project&&html`<label class="form">Progetto<${Select} value=${f.project} options=${[["","Nessuno"],...ps.map(p=>[p.name,p.name])]} onChange=${up("project")}/></label>`}
+    <div class="two">${devices.length>0&&html`<label class="form">Telefono<${Select} value=${f.device} options=${[["","Nessuno"],...devices.map(d=>[d.id,phoneName(d)])]} onChange=${up("device")}/></label>`}${!project&&!device&&html`<label class="form">Progetto<${Select} value=${f.project} options=${[["","Nessuno"],...ps.map(p=>[p.name,p.name])]} onChange=${up("project")}/></label>`}
       <label class="form">Categoria (facoltativa)<input class="field" value=${f.cat} onInput=${up("cat")}/></label>
       <label class="form">Esecutore<${Select} value=${f.exec} options=${executors(conf)} onChange=${up("exec")}/></label><label class="form">Priorità<${Select} value=${f.prio} options=${PRIO} onChange=${up("prio")}/></label></div>
     <footer><${Btn} onClick=${onClose}>Annulla<//><button class="btn btn--primary" disabled=${busy}>Crea e metti in coda</button></footer></form><//>`}

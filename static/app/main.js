@@ -6,7 +6,7 @@ import {Projects} from "./projects.js";
 import {Models} from "./models.js";
 import {Settings} from "./settings.js";
 
-const PAGES=[["compiti","Compiti","tasks"],["dispositivi","Dispositivi","phone"],["progetti","Progetti","folder"],["modelli","Modelli","chart"],["impostazioni","Impostazioni","settings"]];
+const PAGES=[["compiti","Compiti","tasks"],["dispositivi","Telefoni","phone"],["progetti","Progetti","folder"],["modelli","Modelli","chart"],["impostazioni","Impostazioni","settings"]];
 
 function PinScreen(){
   const [q,setQ]=useState(null),[v,setV]=useState(""),field=useFocus(q);
@@ -45,8 +45,8 @@ function App(){
   useEffect(()=>{const f=e=>{if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==="k"){e.preventDefault();setFind(true)}};addEventListener("keydown",f);return()=>removeEventListener("keydown",f)},[]);
   const on=devices.filter(d=>d.present).length,d=jobs.data;
   const badge={compiti:d&&(d.running+d.queued)||0,dispositivi:on};
-  const view={compiti:()=>html`<${Tasks} jobs=${jobs} conf=${conf} arg=${arg} every=${every} onNew=${()=>setFresh(true)}/>`,
-    dispositivi:()=>html`<${Devices} list=${devs} arg=${arg}/>`,progetti:()=>html`<${Projects} arg=${arg} conf=${conf} jobs=${jobs}/>`,
+  const view={compiti:()=>html`<${Tasks} jobs=${jobs} conf=${conf} arg=${arg} devices=${devices} every=${every} onNew=${()=>setFresh(true)}/>`,
+    dispositivi:()=>html`<${Devices} list=${devs} arg=${arg} jobs=${jobs} conf=${conf}/>`,progetti:()=>html`<${Projects} arg=${arg} conf=${conf} jobs=${jobs}/>`,
     modelli:()=>html`<${Models}/>`,impostazioni:()=>html`<${Settings} conf=${conf}/>`}[page];
   return html`<div class="shell">
     <a class="skip" href="#main" onClick=${e=>{e.preventDefault();document.getElementById("main").focus()}}>Vai al contenuto</a>
@@ -61,6 +61,6 @@ function App(){
     </nav>
     <main id="main" tabindex="-1" class=${"page page--"+page}>${view?view():html`<${Empty} icon="search" title="Pagina inesistente"><a href="#/compiti">Vai ai compiti</a><//>`}</main>
     ${find&&html`<${Search} jobs=${list} devices=${devices} onClose=${()=>setFind(false)}/>`}
-    ${fresh&&html`<${NewTask} conf=${conf.data} onClose=${()=>setFresh(false)} onDone=${n=>{setFresh(false);jobs.reload();go("compiti",n)}}/>`}
+    ${fresh&&html`<${NewTask} conf=${conf.data} devices=${devices} onClose=${()=>setFresh(false)} onDone=${n=>{setFresh(false);jobs.reload();go("compiti",n)}}/>`}
     <${PinScreen}/><${Overlays}/></div>`}
 render(html`<${App}/>`,document.getElementById("app"));

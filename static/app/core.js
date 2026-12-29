@@ -20,6 +20,13 @@ export async function api(path,body){
     if(r.status===403&&d.error==="pin"){if(sent===pin)await askPin(!!sent);continue}
     if(!r.ok||(d&&d.error&&body!==undefined))throw new Error(d.error||"Errore "+r.status);
     return d}}
+/* a picture behind the PIN: <img> cannot send it, so it is fetched and shown from memory */
+const pics=new Map();
+export function usePicture(path){
+  const [u,set]=useState(pics.get(path)||"");
+  useEffect(()=>{if(!path)return set("");if(pics.has(path))return set(pics.get(path));let live=true;
+    fetch("/api/"+path,{headers:{"X-Pin":pin}}).then(r=>r.ok?r.blob():null).then(b=>{if(b){pics.set(path,URL.createObjectURL(b));if(live)set(pics.get(path))}}).catch(()=>{});return()=>{live=false}},[path]);
+  return u}
 /* Reads a path again every `every` ms (after the answer, never overlapping); keeps the last good data on errors. */
 export function usePoll(path,every){
   const [s,set]=useState({data:null,error:"",path:null}),again=useRef(()=>{});

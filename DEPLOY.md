@@ -109,7 +109,7 @@ permesso di scrivere sul suo nodo in `/dev/bus/usb`.
 ```sh
 useradd --system --create-home redev                       # servono anche adb, fastboot, usbutils
 install -d -o redev -g redev -m 0755 /srv/redev && install -d -o redev -g agent -m 0750 /srv/redev/run
-install -D -m 0755 redev.py /usr/local/lib/redev/redev.py    # non dalla cartella che gli agenti possono modificare
+install -D -m 0755 -t /usr/local/lib/redev redev.py readings.py    # non dalla cartella che gli agenti possono modificare
 install -m 0644 docker/redev.service /etc/systemd/system/ && systemctl enable --now redev
 ```
 
