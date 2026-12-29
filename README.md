@@ -12,6 +12,8 @@ queue of Markdown tasks, keep them honest, and watch them work from a browser.
 - `dashboard.py`: one web page (desktop and phone) with the task list, each task's
   "conversation" (model turns, tool calls, the runner's nudges, the review), its
   reports, and a box to send a correction or create a new task.
+- `redev.py`: optional, the only process that touches phones on a USB bench: state,
+  card and read-only readings, shown in the page. Agents never see the USB devices.
 - `keyring/`: one place for API keys (`~/.config/agent-keys/keys.json`, mode 600).
 
 ## What keeps the agents honest

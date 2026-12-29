@@ -99,3 +99,18 @@ La pagina Impostazioni (campo "chiave FreeLLMAPI") salva nel keyring e ogni comp
 `api_secret()`/`api_key()`: nessuna copia separata. Se la dashboard nel container non vede la chiave,
 controlla il secret (`docker exec <container> sh -c 'test -s /run/secrets/llm_api_key && echo ok'`)
 e i permessi del bind mount, mai il contenuto.
+
+## Banco dei telefoni (facoltativo)
+
+`redev.py` gira sul server, fuori dal contenitore, con un utente proprio: è l'unico che può aprire i dispositivi USB e fa
+solo letture. La dashboard gli parla con un socket. Un telefono appartiene al banco quando udev dà a quell'utente il
+permesso di scrivere sul suo nodo in `/dev/bus/usb`.
+
+```sh
+useradd --system --create-home redev                       # servono anche adb, fastboot, usbutils
+install -d -o redev -g redev -m 0755 /srv/redev && install -d -o redev -g agent -m 0750 /srv/redev/run
+install -D -m 0755 redev.py /usr/local/lib/redev/redev.py    # non dalla cartella che gli agenti possono modificare
+install -m 0644 docker/redev.service /etc/systemd/system/ && systemctl enable --now redev
+```
+
+Poi monta `/srv/redev/run` in `/run/redev` (riga commentata in `compose.example.yml`).

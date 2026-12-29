@@ -1,0 +1,19 @@
+[Unit]
+Description=USB bench for the agent dashboard (read-only)
+After=network.target
+
+[Service]
+User=redev
+SupplementaryGroups=agent
+Environment=HOME=/srv/redev REDEV_GID=1000 PYTHONUNBUFFERED=1
+ExecStart=/usr/bin/python3 /usr/local/lib/redev/redev.py
+Restart=always
+RestartSec=3
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=/srv/redev
+
+[Install]
+WantedBy=multi-user.target

@@ -29,6 +29,8 @@ services:
       - ssh_key
     volumes:
       - agent-data:/data
+      # USB bench: the socket of redev.py, which runs on the host (see DEPLOY.md)
+      # - /srv/redev/run:/run/redev
       - ${AGENT_REPOS_DIR:-./workspace}:/workspace
       # if this folder is inside AGENT_REPOS_DIR, hide its secrets from the agents:
       # - /dev/null:/workspace/agent-dashboard/.env:ro
