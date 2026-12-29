@@ -37,7 +37,8 @@ def queries(d):
     brand, model = d.get("brand", ""), d.get("model", "")
     if model and brand and not model.lower().startswith(brand.lower()):
         model = brand + " " + model
-    return [q for q in dict.fromkeys((model, board, usb, d.get("name", ""))) if len(q) > 3]
+    # "Galaxy SII" finds the wrong phone: the names are written "S II"
+    return [q for q in dict.fromkeys((model, board, usb, re.sub(r"\bS(I{2,3})\b", r"S \1", d.get("name", "")))) if len(q) > 3]
 
 
 def find_media(q):
