@@ -214,7 +214,7 @@ systemctl start agent-firewall || echo "ATTENZIONE: il nome del gateway non si r
 if [ "$PHONES" = 1 ]; then
   say "telefoni"
   apt-get -qq -y install adb fastboot usbutils >/dev/null
-  useradd --system -u 1001 --create-home redev
+  useradd -u 1001 --create-home redev
   install -d -o redev -g redev -m 0755 /srv/redev; install -d -o redev -g agent -m 0750 /srv/redev/run
   install -D -m 0755 -t /usr/local/lib/redev redev.py readings.py
   install -m 0644 docker/redev.service /etc/systemd/system/
@@ -237,7 +237,7 @@ UseDNS=no
 UseNTP=no
 UseHostname=no
 END
-  networkctl reload; systemctl daemon-reload; systemctl enable -q --now redev
+  systemctl daemon-reload; systemctl enable -q --now systemd-networkd redev; networkctl reload
 fi
 
 ./install.sh --no-cosmos
