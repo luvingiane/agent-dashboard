@@ -161,6 +161,15 @@ class Reserve(Base):
         with open(a.TPM_LEDGER) as f:
             self.assertEqual(sum(l.split()[2] == "m-a" for l in f), 4)
 
+    def test_compact_keeps_what_was_not_read_yet(self):
+        long = "x" * 1000
+        msgs = [{"role": "system", "content": ""}, {"role": "user", "content": ""}, {"role": "assistant", "content": ""}]
+        msgs += [{"role": "tool", "content": long}] * 1 + [{"role": "assistant", "content": ""}] + [{"role": "tool", "content": long} for _ in range(8)]
+        msgs = [dict(m) for m in msgs]
+        self.agent.compact(msgs)
+        self.assertEqual([len(m["content"]) for m in msgs[5:]], [1000] * 8)	# eight reads asked at once
+        self.assertLess(len(msgs[3]["content"]), 300)	# an older one, already read
+
     def test_order_of_models(self):
         lim = {"prefer": ["b", "a"], "then": ["z"], "avoid_prefix": ["tiny-"]}
         self.assertEqual(self.agent.candidates(lim, {"a", "b", "c", "tiny-1", "z"}), ["b", "a", "z", "c"])

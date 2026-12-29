@@ -337,9 +337,11 @@ Rules:
 
 def compact(messages, keep=4, short=200):
     """Keep the last `keep` tool results whole; shorten older ones (small requests
-    for low TPM limits). Assistant texts older than that are shortened too."""
+    for low TPM limits). Assistant texts older than that are shortened too.
+    Results the model has not seen yet (asked together in its last message) always stay whole."""
+    last = max((i for i, m in enumerate(messages) if m["role"] == "assistant"), default=0)
     tool_idx = [i for i, m in enumerate(messages) if m["role"] == "tool"]
-    for i in tool_idx[:-keep]:
+    for i in [i for i in tool_idx[:-keep] if i < last]:
         c = messages[i]["content"]
         if len(c) > short:
             messages[i]["content"] = c[:short] + f" [... {len(c)} caratteri, già letto]"
