@@ -257,12 +257,12 @@ def steps(c):
         return [("Avvio", "variabili", "Variabili di fastboot", ["fastboot", "-s", at, "getvar", "all"], 20),
                 ("Avvio", "bootloader", "Stato del bootloader", ["fastboot", "-s", at, "oem", "device-info"], 15)] + bus
     if c["state"] in ("adb", "recovery"):
-        return [(sec, n, label, ["adb", "-s", at, "shell", ROOT + cmd], 45) for sec, n, label, cmd in ANDROID] + bus
+        return [(sec, n, label, ["adb", "-s", at, "shell", ROOT + cmd + "\ntrue"], 45) for sec, n, label, cmd in ANDROID] + bus
     if c["state"] == "gadget":
         for host in gadget_host(c):
             if run(ssh(host, "true"), 8)[0] == 0:
                 c["ssh"] = "ok"
-                return [(sec, n, label, ssh(host, ROOT + cmd), 45) for sec, n, label, cmd in LINUX] + bus
+                return [(sec, n, label, ssh(host, ROOT + cmd + "\ntrue"), 45) for sec, n, label, cmd in LINUX] + bus
         c["ssh"] = "chiave"
     return bus
 
@@ -376,7 +376,10 @@ def recon(c):
             index.append({"name": name, "section": section, "label": label, "ok": useful, "code": code,
                           "size": len(raw), "sha256": hashlib.sha256(raw).hexdigest()})
             if useful:
-                merge(got, facts(name, text))
+                new = facts(name, text)
+                if name == "devicetree":	# Android's own properties know better
+                    new["Identità"] = {**new.get("Identità", {}), **got.get("Identità", {})}
+                merge(got, new)
                 priv.update(private(name, text))
     finally:
         with open(os.path.join(d, "index.json"), "w") as f:

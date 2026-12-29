@@ -225,6 +225,10 @@ def facts(name, text):
         put("Driver", "Ingressi", ", ".join(re.findall(r'N: Name="(.*?)"', text)))
     elif name == "devicetree":
         put("Identità", "Scheda", text.split("\n", 1)[0].strip("\0"))
+        m = re.match(r"([\w-]+),([\w-]+)", text.split("\n", 2)[1] if "\n" in text else "")
+        if m:	# a phone without Android properties
+            put("Identità", "Marca", m.group(1))
+            put("Identità", "Nome in codice", m.group(2))
         put("Processore", "Compatibile", ", ".join(x for x in text.split("\n")[1:] if x.strip()))
     elif name == "config" and "CONFIG_" in text:
         on = lambda k: "sì" if re.search(r"(?m)^%s=[ym]" % k, text) else "no"	# noqa: E731
