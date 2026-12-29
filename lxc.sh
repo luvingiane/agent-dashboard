@@ -240,6 +240,7 @@ END
   systemctl daemon-reload; systemctl enable -q --now systemd-networkd redev; networkctl reload
 fi
 
+systemctl enable -q --now docker
 ./install.sh --no-cosmos
 chown -R agent:agent $D
 rm -f /root/repo.bundle /root/inside.sh
