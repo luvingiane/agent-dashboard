@@ -79,6 +79,18 @@ class Pin(unittest.TestCase):
         self.assertEqual([g["op"] for g in got], ["list", "recon"])
         s.close()
 
+    def test_task_gets_the_phone_readings(self):
+        old, dashboard.redev = dashboard.redev, lambda **q: {"text": "i2c 3-4a"} if q["op"] == "file" else {
+            "device": {"id": "d1", "name": "Galaxy", "facts": {}}, "runs": [{"run": "1", "files": [{"name": "bus", "label": "Bus", "ok": True}, {"name": "no", "label": "", "ok": False}]}]}
+        q, dashboard.start_queue = dashboard.start_queue, lambda: "finta"
+        try:
+            num = dashboard.new_task("Tocco", "Fai", device="d1")[0]
+        finally:
+            dashboard.redev, dashboard.start_queue = old, q
+        text = open(next(p for n, _, p in dashboard.task_files() if n == num)).read()
+        self.assertIn("/phones/d1/`: bus.txt (Bus)", text)
+        self.assertEqual(open(os.path.join(dashboard.G, "phones", "d1", "bus.txt")).read(), "i2c 3-4a")
+
     def test_who_may_change_a_phone(self):
         import http.client
         import assistant

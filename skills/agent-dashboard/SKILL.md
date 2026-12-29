@@ -19,7 +19,8 @@ Use the MCP tools of the server `agent-dashboard` (or `dashboard`); do not scrap
 | split a whole phone into driver tasks | `generate_tasks` |
 
 ## Writing a task
-The agent does not see this chat, has no network and cannot touch a phone. Put in the instructions: the goal in one line,
+The agent does not see this chat and only reads files: no phone, no adb, no web, no URL to check. Never ask it for an inventory,
+a backup or a web search: do those yourself and put the facts in the task. With `phone` set it gets the readings and the sources. Put in the instructions: the goal in one line,
 facts with their source, folders or files to read (absolute paths under `/workspace` or `/home/agent/oneplus2`), numbered steps,
 the report to write (a backquoted path inside the data folder, `reports/<name>.md`), what not to do. One component per task.
 Always set `phone` when the work is about one.

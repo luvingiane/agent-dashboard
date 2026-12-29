@@ -135,7 +135,8 @@ TOOLS = {	# name: (function, description, properties, required, read only)
     "read_task": (t_read_task, "Legge un compito: report scritto, istruzioni, revisione o conversazione dell'agente.",
                   {"num": N, "part": {"type": "string", "enum": ["report", "istruzioni", "revisione", "conversazione"]}}, ["num"], True),
     "create_task": (t_create_task, "Crea un compito e lo mette in coda. L'agente non vede questa chat: le istruzioni devono bastare da sole "
-                    "(contesto, fonti con percorso, passi, consegna, cosa non fare).",
+                    "(contesto, fonti con percorso, passi, consegna). L'agente legge solo file: niente telefono, adb, rete o web, non chiederglieli. "
+                    "Con `phone` riceve da solo le letture e i sorgenti di quel modello.",
                     {"title": S, "instructions": S, "phone": PHONE, "priority": {"type": "string", "enum": ["bassa", "normale", "alta"]}, "executor": S},
                     ["title", "instructions"], False),
     "correct_task": (lambda num, text: api("correct", {"num": int(num), "text": text})["result"],

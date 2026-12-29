@@ -767,13 +767,43 @@ def set_device(num, device):
     write_json(TASK_DEVICES, m)
 
 
+def phone_files(device):
+    """The latest readings of a phone as files the agents can open (masked by redev.py), and the sources of its
+    model fetched in the background. Returns the lines to add to a task."""
+    dev = redev(op="device", id=device)
+    if "error" in dev:
+        return ""
+    d, out = with_media(dev["device"]), os.path.join(G, "phones", device)
+    os.makedirs(out, exist_ok=True)
+    seen = {}
+    for run in dev["runs"]:	# newest first: a reading made in another state is still good
+        for f in run["files"]:
+            if f["ok"] and f["name"] not in seen:
+                seen[f["name"]] = f["label"]
+                with open(os.path.join(out, f["name"] + ".txt"), "w") as fh:
+                    fh.write(redev(op="file", id=device, run=run["run"], name=f["name"]).get("text", ""))
+    write_json(os.path.join(out, "scheda.json"), {k: d.get(k) for k in ("name", "brand", "model", "codename", "facts", "drivers")})
+    if d.get("codename"):
+        threading.Thread(target=lambda: phones.sources(d["codename"], lambda t: None), daemon=True).start()
+    code = phones.slug(d.get("codename", ""))
+    return ("\n\n## Dati del telefono\n%s. Letture già fatte, in `%s/`: %s.\nSorgenti del modello: `%s`; Linux mainline: `%s`.\n"
+            "Se una cartella manca, scrivilo in \"Da fare\" e vai avanti con il resto.\n") % (
+        d["name"] or d["media"].get("title") or d.get("model") or "Telefono", out,
+        ", ".join("%s.txt (%s)" % x for x in seen.items()) or "solo scheda.json, il telefono non è ancora stato letto",
+        os.path.join(phones.WORK, "telefoni", code or "<nome in codice>"), os.path.join(phones.WORK, "linux"))
+
+
 def new_task(title, body, prio=1, exe="auto", project="", device=""):
     nums = [n for n, _, _ in task_files()]
     num = (max(nums) + 1) if nums else 1
     slug = re.sub(r"[^a-z0-9]+", "-", title.lower()).strip("-")[:40] or "compito"
     path = os.path.join(TASKS, "%02d-%s.md" % (num, slug))
+    try:
+        extra = phone_files(device) if device else ""
+    except (OSError, KeyError, ValueError):
+        extra = ""	# the task is worth more than its attachments
     with open(path, "w") as f:
-        f.write("# Compito %d — %s\n%s\n" % (num, title.strip(), body.strip()))
+        f.write("# Compito %d — %s\n%s\n%s" % (num, title.strip(), body.strip(), extra))
     set_task(num, prio, exe)
     if device:
         set_device(num, device)
@@ -1627,10 +1657,10 @@ class H(BaseHTTPRequestHandler):
                     return self.js(403, {"error": "solo Claude può chiedere di scrivere su un telefono"})
                 d = redev(op="propose", id=str(body.get("id", "")), cmd=str(body.get("cmd", "")), why=str(body.get("why", "")))
                 return self.js(409 if "error" in d else 200, d)
-            if self.path in ("/api/device/decide", "/api/device/boot"):	# only the owner, from the page: the PIN is asked here even to local processes
+            if self.path in ("/api/device/decide", "/api/device/boot", "/api/device/reboot"):	# only the owner, from the page: the PIN is asked here even to local processes
                 if not PIN or self.headers.get("X-Pin", "") != PIN or self.headers.get("X-Page", "") != "1":
                     return self.js(403, {"error": "la conferma si dà dalla pagina"})
-                d = redev(op="boot", id=str(body.get("id", "")), name=str(body.get("name", ""))) if self.path.endswith("boot") else redev(op="decide", id=str(body.get("id", "")), n=body.get("n"), ok=body.get("ok") is True)
+                d = redev(op=self.path.rsplit("/", 1)[1], id=str(body.get("id", "")), name=str(body.get("name", ""))) if self.path.endswith("boot") else redev(op="decide", id=str(body.get("id", "")), n=body.get("n"), ok=body.get("ok") is True)
                 return self.js(409 if "error" in d else 200, d)
             if self.path == "/api/device/generate":
                 i = str(body.get("id", ""))

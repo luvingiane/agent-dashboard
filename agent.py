@@ -58,7 +58,10 @@ Rules:
 - Write only with write_file inside {GEMINI}/. run: read-only, no network.
 - Report: short tables, file:line for every fact, facts kept apart from guesses.
 - Small reads: targeted grep, read_file on a few lines.
-- End: report written, then a 3-line summary without tools."""
+- End: report written, then a 3-line summary without tools.
+What you do not have, by design: no phone, adb, fastboot, lsusb or /dev; no network, web or git clone; no root. Do not look for
+them, do not test for them, do not mention it: work from the files. If a step needs one of them, skip it and put one line in the
+report under "Da fare". What was read from a phone is already in files: the task says where. Sources are under /workspace."""
 _prompt = os.environ.get("AGENT_PROMPT", os.path.join(GEMINI, "prompt.md"))
 if os.path.exists(_prompt):
     SYSTEM += "\n\nProject notes:\n" + open(_prompt, errors="replace").read()[:4000]
