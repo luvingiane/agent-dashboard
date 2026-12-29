@@ -115,6 +115,12 @@ class Redev(unittest.TestCase):
                   {"op": "file", "id": c["id"], "run": "../../x", "name": "card"}):
             self.assertIn("error", redev.answer(q))
 
+    def test_every_mode(self):
+        for usb, iface, state in (("04e8:685d", "02/02/01", "download"), ("04e8:685e", "ff/42/01", "adb"), ("04e8:6860", "06/01/01", "senza-adb"),
+                                  ("0e8d:2000", "02/02/01", "bootrom"), ("2207:330c", "ff/06/05", "bootrom"), ("18d1:d002", "02/0d/00", "gadget"),
+                                  ("18d1:d00d", "ff/42/03", "fastboot"), ("1234:5678", "ff/00/00", "altro")):
+            self.assertEqual(redev.usb_state(usb, [iface]), state, usb)
+
     def test_mask(self):
         t = redev.mask("[ro.serialno]: [zz]\nimei 123456789012345\nmac 00:11:22:aa:bb:cc androidboot.serialno=zz x", {"serial": SERIAL})
         self.assertEqual(t, "[ro.serialno]: <omesso>\nimei <imei>\nmac <mac> androidboot.serialno=<omesso> x")

@@ -45,6 +45,9 @@ STATES = {	# state -> (label, what it means, can it be read)
     "gadget": ("Linux (rete e seriale)", "Sistema avviato, collegato come rete USB", True),
     "crash": ("Crash Qualcomm", "Memoria in attesa di essere scaricata", True),
     "edl": ("EDL", "Modalità di emergenza Qualcomm 9008", True),
+    "download": ("Download (Samsung)", "Modalità Odin: aspetta un firmware dal computer", True),
+    "bootrom": ("Avvio di basso livello", "Il processore aspetta un programma via USB, prima del bootloader", True),
+    "senza-adb": ("Android senza adb", "Collegato solo per i file: attiva il debug USB nelle opzioni sviluppatore", True),
     "altro": ("Collegato", "Stato non riconosciuto", True),
     "assente": ("Scollegato", "", False),
 }
@@ -76,17 +79,28 @@ def history(card, state, port):
         f.write(json.dumps({"t": round(time.time()), "state": state, "port": port}) + "\n")
 
 
+# modes that only the USB id tells apart (vendor:product, or a whole vendor prefix)
+BY_ID = {"05c6:9008": "edl", "05c6:900e": "crash",
+         "04e8:685d": "download", "04e8:6601": "download", "04e8:68c3": "download",	# Samsung Odin/Loke
+         "04e8:1234": "bootrom",	# Exynos
+         "0e8d:0003": "bootrom", "0e8d:2000": "bootrom", "0e8d:2001": "bootrom",	# MediaTek BROM and preloader
+         "1782:4d00": "bootrom", "1f3a:efe8": "bootrom",	# Unisoc, Allwinner FEL
+         "05ac:1227": "bootrom", "05ac:1281": "bootrom",	# Apple DFU and recovery
+         "0955:7": "bootrom", "2207:": "bootrom", "12d1:3609": "bootrom"}	# NVIDIA APX, Rockchip, HiSilicon
+
+
 def usb_state(vidpid, ifaces):
-    if vidpid == "05c6:9008":
-        return "edl"
-    if vidpid == "05c6:900e":
-        return "crash"
+    known = next((s for k, s in BY_ID.items() if vidpid.startswith(k)), "")
+    if known and "ff/42/01" not in ifaces and "ff/42/03" not in ifaces:
+        return known
     if "ff/42/03" in ifaces:
         return "fastboot"
     if "ff/42/01" in ifaces:
         return "adb"
     if any(i.startswith(("02/0d", "02/06", "02/02", "e0/01/03")) for i in ifaces):
         return "gadget"
+    if any(i.startswith(("06/01", "08/06")) for i in ifaces):	# MTP/PTP, mass storage
+        return "senza-adb"
     return "altro"
 
 
@@ -128,10 +142,10 @@ def scan():
 
 
 def identify(u, now):
-    """(id, inferred). Crash and EDL carry no trustworthy serial: there the
+    """(id, inferred). Crash, EDL and the like carry no trustworthy serial: there the
     device is the one that was on the same port a moment ago."""
     s = u["serial"]
-    if s.lower() not in GENERIC and u["state"] not in ("crash", "edl"):
+    if s.lower() not in GENERIC and u["state"] not in ("crash", "edl", "download", "bootrom"):
         return "d" + hashlib.sha256(s.encode()).hexdigest()[:10], False
     last = ports.get(u["port"])
     if last and now - last[1] <= SAME_PORT_S:
