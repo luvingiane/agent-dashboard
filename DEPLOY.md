@@ -69,7 +69,7 @@ Per migrare i dati del PC, ferma la vecchia coda, crea un archivio della cartell
 
 ## Porta, PIN e log
 
-Per cambiare porta o PIN modifica `AGENT_PORT` e `AGENT_DASH_PIN` in `.env`, poi esegui `docker compose up -d`. I log si leggono con `docker compose logs -f dashboard`; i log applicativi dettagliati sono anche in `agent-data/logs` se hai configurato un bind mount, oppure con `docker run` sul volume `agent-data`.
+Il PIN serve anche per leggere, non solo per modificare; gli agenti non lo ricevono. Se monti in `/workspace` la cartella che contiene `.env` e `secrets/`, coprili (vedi `compose.example.yml`): gli agenti leggono tutto `/workspace`. Per cambiare porta o PIN modifica `AGENT_PORT` e `AGENT_DASH_PIN` in `.env`, poi esegui `docker compose up -d`. I log si leggono con `docker compose logs -f dashboard`; i log applicativi dettagliati sono anche in `agent-data/logs` se hai configurato un bind mount, oppure con `docker run` sul volume `agent-data`.
 
 Il container usa la chiave gateway dal file segreto e la chiave SSH dal secret montato in sola lettura. Non passare chiavi nei compiti o negli argomenti dei comandi: non vengono scritte nell’immagine.
 

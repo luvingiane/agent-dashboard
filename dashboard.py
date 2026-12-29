@@ -18,8 +18,8 @@ Environment:
   AGENT_DATA       data folder (tasks/, logs/, review/, STATO.md); default ./agents
   AGENT_WORKDIR    the project (git info); default: the data folder's parent
   AGENT_DASH_HOST  address to listen on (default 127.0.0.1; 0.0.0.0 = LAN)
-  AGENT_DASH_PIN   PIN asked for changes coming from another device; if empty,
-                   no PIN is asked (the owner removed it)
+  AGENT_DASH_PIN   PIN asked to another device, for reading and for changes;
+                   if empty, no PIN is asked
 Files the page writes in the data folder: settings.json (shared with
 agent.py: judge, CLIs), priority.json, task-models.json. The API key goes to
 keyring/ (~/.config/agent-keys/keys.json, mode 600), never into the project.
@@ -51,7 +51,7 @@ except Exception:	# keyring/ missing: no key field
 G = os.path.abspath(os.environ.get("AGENT_DATA", os.path.join(os.getcwd(), "agents")))
 ROOT = os.path.dirname(G)
 HOST = os.environ.get("AGENT_DASH_HOST", "127.0.0.1")
-PIN = os.environ.get("AGENT_DASH_PIN", "")
+PIN = os.environ.pop("AGENT_DASH_PIN", "")	# popped: the queue and the agents started from here must not see it
 TASKS = os.path.join(G, "tasks")
 LOGS = os.path.join(G, "logs")
 REVIEW = os.path.join(G, "review")
@@ -1772,13 +1772,17 @@ function projectNewTask(){const title=prompt('Titolo del compito');if(!title)ret
 function enableProjectResize(){const workspace=$('project-workspace');let widths=[30,38,32];try{const saved=JSON.parse(localStorage.getItem('projectWidths')||'null');if(saved?.length===3)widths=saved}catch(e){}const set=()=>{workspace.style.setProperty('--project-cols',widths.map(x=>x+'fr').join(' '));const grips=workspace.querySelectorAll('.resize-grip');if(grips[0])grips[0].style.left=`calc(${widths[0]}% - 6px)`;if(grips[1])grips[1].style.left=`calc(${widths[0]+widths[1]}% - 2px)`};set();workspace.querySelectorAll('.resize-grip').forEach(g=>g.onpointerdown=e=>{e.preventDefault();const index=+g.dataset.resize,total=workspace.clientWidth;let lastX=e.clientX;const onmove=e=>{const delta=(e.clientX-lastX)/total*100;lastX=e.clientX;const next=Math.max(18,Math.min(64,widths[index]+delta));const actual=next-widths[index];widths[index]=next;widths[index+1]=Math.max(18,widths[index+1]-actual);set()};const onup=()=>{document.removeEventListener('pointermove',onmove);localStorage.setItem('projectWidths',JSON.stringify(widths))};document.addEventListener('pointermove',onmove);document.addEventListener('pointerup',onup,{once:true})})}
 let modelInventory=[];function renderMaster(messages){$('master-chat').innerHTML=messages.map((m,i)=>`<article class="project-task"><b>${esc(m.role==='assistant'?'Giudice':'Tu')}</b><pre>${esc(m.text)}</pre>${m.role==='assistant'?`<button class="btn btn-primary create-from-chat" data-i="${i}">Crea compito da questo messaggio</button>`:''}</article>`).join('');$('master-chat').querySelectorAll('.create-from-chat').forEach(b=>b.onclick=async()=>{const m=messages[+b.dataset.i],title=prompt('Titolo del compito');if(!title)return;const r=await post('/api/project/task',{project:activeProject,title,body:m.text});if(r.ok){toast('Compito #'+r.d.num+' creato');openProject(activeProject)}else toast(r.d.error)})}
 async function showSession(id){const d=await fetch('/api/claude/session/'+encodeURIComponent(id)+'?project='+encodeURIComponent(activeProject),{headers:pinHdr()}).then(r=>r.json());$('sessions').innerHTML=`<button class="btn" onclick="openProject(activeProject)">← Sessioni</button>${(d.events||[]).map(e=>`<article class="project-task"><b>${esc(e.role||e.name||e.type)}</b><pre>${esc(e.text||e.title||'')}</pre></article>`).join('')}<textarea id="claude-prompt" placeholder="Messaggio a Claude…"></textarea><button id="claude-send" class="btn btn-primary">Invia a Claude</button> <button id="claude-compact" class="btn btn-secondary" title="Riassume la chat: i messaggi dopo costano molto meno">Compatta</button><div id="claude-run"></div>`;$('claude-compact').onclick=()=>{if(!confirm('Compattare questa chat? Costa come un messaggio con tutto il contesto; poi la versione compatta sostituisce questa nei progetti collegati.'))return;$('claude-prompt').value='/compact';const c=window.confirm;window.confirm=()=>true;try{$('claude-send').click()}finally{window.confirm=c}};$('claude-send').onclick=async()=>{const prompt=$('claude-prompt').value;if(!prompt||!confirm('Inviare a Claude in questa sessione?'))return;const r=await post('/api/claude/send',{project:activeProject,session:id,prompt,confirm:true});if(!r.ok){toast(r.d.error);return}const run=$('claude-run');run.textContent='Invio avviato…';const poll=async()=>{const x=await fetch('/api/runs/'+r.d.run_id).then(q=>q.json());run.innerHTML=`<b>${esc(x.status)}</b><pre>${esc(x.output||x.error||'')}</pre>${x.status==='running'?'<button class="btn btn-danger" id="claude-stop">Stop</button>':''}`;const stop=$('claude-stop');if(stop)stop.onclick=()=>post('/api/runs/'+r.d.run_id+'/stop',{});if(['queued','running'].includes(x.status))setTimeout(poll,1000)};poll()}}
-let pinRequired=null;async function loadPin(){try{pinRequired=(await fetch("/api/pin").then(r=>r.json())).required}catch(e){pinRequired=false}}
-function pinHdr(){let p="";try{p=localStorage.getItem("agentPin")||""}catch(e){}
-  if(pinRequired!==false&&!/^(127\.0\.0\.1|localhost|\[::1\])$/.test(location.hostname)&&!p){p=prompt("PIN")||"";try{localStorage.setItem("agentPin",p)}catch(e){}}
-  return {"Content-Type":"application/json","X-Pin":p}}
+let pinVal="",pinNo=false;try{pinVal=localStorage.getItem("agentPin")||""}catch(e){}
+function pinHdr(){return {"Content-Type":"application/json","X-Pin":pinVal}}
+/* every request carries the PIN; it is asked only when the server refuses it. Requests refused together ask once */
+const rawFetch=window.fetch.bind(window);
+window.fetch=async(u,o={})=>{for(;;){const sent=pinVal,r=await rawFetch(u,{...o,headers:{...o.headers,...pinHdr()}});
+  if(r.status!=403||pinNo)return r;const d=await r.clone().json().catch(()=>({}));if(d.error!="pin")return r;
+  if(sent===pinVal){const p=prompt(sent?"PIN sbagliato, riprova":"PIN");if(!p){pinNo=true;toast("Serve il PIN: ricarica la pagina per inserirlo");return r}
+    pinVal=p;try{localStorage.setItem("agentPin",p)}catch(e){}}}};
 async function post(url,body){const r=await fetch(url,{method:"POST",headers:pinHdr(),body:JSON.stringify(body)});
   const d=await r.json().catch(()=>({error:"risposta non valida"}));
-  if(r.status==403&&d.error=="pin"){try{localStorage.removeItem("agentPin")}catch(e){}d.error="PIN sbagliato"}
+  if(r.status==403&&d.error=="pin")d.error="serve il PIN"
   return {ok:r.ok,d}}
 const esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
 const ago=t=>{if(!t)return"";const d=Date.now()/1000-t;if(d<60)return Math.round(d)+" s fa";if(d<3600)return Math.round(d/60)+" min fa";if(d<86400)return Math.round(d/3600)+" h fa";return new Date(t*1000).toLocaleDateString("it")};
@@ -2092,7 +2096,7 @@ $("fn").onsubmit=async e=>{if(e.submitter&&e.submitter.value!="ok")return;e.prev
   const r=await post("api/new",{title:$("nt").value,body,project:$("nproject").value,prio:+$("np").value,exec:$("ne").value});
   if(!r.ok){toast(r.d.error);return}$("dlg").close();$("nt").value=$("nb").value=$("nc").value="";toast(`Compito ${r.d.num} creato: ${r.d.result}`);
   await loadJobs();sel=r.d.num;jump=true;document.body.classList.add("pick");renderList();loadDetail()};
-loadPin();loadConf().then(async()=>{await loadJobs();showAllTasks()});
+loadConf().then(async()=>{await loadJobs();showAllTasks()});
 </script></body></html>"""
 
 
@@ -2112,7 +2116,7 @@ class H(BaseHTTPRequestHandler):
     def js(self, code, obj):
         return self.send(code, json.dumps(obj, ensure_ascii=False))
 
-    def can_read_claude(self):
+    def pin_ok(self):
         return self.client_address[0] in ("127.0.0.1","::1") or not PIN or self.headers.get("X-Pin","")==PIN
 
     def do_GET(self):
@@ -2129,6 +2133,8 @@ class H(BaseHTTPRequestHandler):
             self.send_response(200); self.send_header("Content-Type", mimetypes.guess_type(asset)[0] or "application/octet-stream"); self.send_header("Content-Length", str(len(data))); self.end_headers(); self.wfile.write(data); return
         if path in ("/", "/index.html"):
             return self.send(200, PAGE, "text/html")
+        if path.startswith("/api/") and not self.pin_ok():
+            return self.js(403, {"error": "pin"})
         if path == "/api/jobs":
             j = all_jobs()
             return self.js(200, {
@@ -2178,7 +2184,6 @@ class H(BaseHTTPRequestHandler):
         if path == "/api/models": return self.js(200,{"models":model_inventory()})
         if path == "/api/quota": return self.js(200, plan_quota())
         if path == "/api/cli-clients": return self.js(200, cli_clients())
-        if path == "/api/pin": return self.js(200,{"required":bool(PIN)})
         if path == "/api/project/chat":
             q=__import__("urllib.parse",fromlist=["parse_qs"]).parse_qs(__import__("urllib.parse",fromlist=["urlsplit"]).urlsplit(self.path).query); project=(q.get("path") or [""])[0]
             if not project_home(project): return self.js(403,{"error":"progetto non consentito"})
@@ -2197,7 +2202,6 @@ class H(BaseHTTPRequestHandler):
             p["name"]=pin["name"] if pin else "copia pubblica" if os.path.realpath((q.get("path") or [""])[0]).endswith("/publish/oneplus2-mainline") else p["git"].get("name")
             return self.js(200,p)
         if path == "/api/claude/sessions":
-            if not self.can_read_claude(): return self.js(403,{"error":"PIN richiesto per leggere le chat Claude da remoto"})
             from urllib.parse import parse_qs, urlsplit
             q=parse_qs(urlsplit(self.path).query); project=(q.get("project") or [""])[0]
             if not project_home(project): return self.js(403,{"error":"progetto fuori dalle radici consentite"})
@@ -2205,7 +2209,6 @@ class H(BaseHTTPRequestHandler):
             return self.js(200,{"sessions":sessions,"linked":linked_sessions(project),"enabled":bool(settings().get("claude_send_enabled"))})
         m=re.match(r"^/api/claude/session/([0-9a-fA-F-]{36})$",path)
         if m:
-            if not self.can_read_claude(): return self.js(403,{"error":"PIN richiesto per leggere le chat Claude da remoto"})
             from urllib.parse import parse_qs, urlsplit
             q=parse_qs(urlsplit(self.path).query); project=(q.get("project") or [""])[0]
             if not project_home(project): return self.js(403,{"error":"progetto non consentito"})
@@ -2222,8 +2225,7 @@ class H(BaseHTTPRequestHandler):
         self.js(404, {"error": "not found"})
 
     def do_POST(self):
-        local = self.client_address[0] in ("127.0.0.1", "::1")
-        if not local and PIN and self.headers.get("X-Pin", "") != PIN:
+        if not self.pin_ok():
             return self.js(403, {"error": "pin"})
         # same-origin only: the page's own fetch, not another site in the browser
         origin = self.headers.get("Origin", "")

@@ -267,7 +267,11 @@ def tool_run(cmd):
         return tool_run_repo(cmd)
     # Keep the no-network/read-only sandbox while exposing only the project,
     # task data and explicitly configured work roots to the command broker.
-    bw = ["bwrap", "--die-with-parent", "--unshare-net", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp"]
+    # Clean environment: the runner's one can hold secrets (PIN, keys).
+    bw = ["bwrap", "--die-with-parent", "--unshare-net", "--clearenv",
+          "--setenv", "PATH", "/usr/local/bin:/usr/bin:/bin", "--setenv", "HOME", "/tmp",
+          "--setenv", "LANG", os.environ.get("LANG", "C.UTF-8"),
+          "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp"]
     for system_path in ("/usr", "/bin", "/lib", "/lib64"):
         if os.path.exists(system_path): bw += ["--ro-bind", system_path, system_path]
     roots = [os.path.realpath(ROOT)]

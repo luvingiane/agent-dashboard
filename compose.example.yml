@@ -30,6 +30,9 @@ services:
     volumes:
       - agent-data:/data
       - ${AGENT_REPOS_DIR:-./workspace}:/workspace
+      # if this folder is inside AGENT_REPOS_DIR, hide its secrets from the agents:
+      # - /dev/null:/workspace/agent-dashboard/.env:ro
+      # - {type: tmpfs, target: /workspace/agent-dashboard/secrets}
       - ${AGENT_SSH_CONFIG_FILE:-./docker/ssh_config}:/home/agent/.ssh/config:ro
       - ${AGENT_KNOWN_HOSTS_FILE:-./docker/known_hosts}:/home/agent/.ssh/known_hosts:ro
     restart: unless-stopped

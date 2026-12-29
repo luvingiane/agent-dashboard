@@ -26,13 +26,14 @@ else
 	PAR_ARG=${1:-2}; MODEL=${2:-auto}
 fi
 mkdir -p "$G/logs" "$G/tasks"
-# the live web page of the agents' work on the LAN (port 8765), if not up;
-# no PIN: the owner removed it; the dashboard is open on the LAN
-if ! ss -ltn 2>/dev/null | grep -q ":8765 "; then
+# the live web page of the agents' work on the LAN (port 8765), if not up.
+# With --serve the container's entrypoint starts it: two starts raced for the port
+if [ "$SERVE" != 1 ] && ! ss -ltn 2>/dev/null | grep -q ":8765 "; then
 	AGENT_DATA=$G AGENT_DASH_HOST=0.0.0.0 \
 	setsid nohup python3 "$HERE/dashboard.py" 8765 \
 		> "$G/logs/dashboard.log" 2>&1 < /dev/null &
 fi
+unset AGENT_DASH_PIN	# only the dashboard needs it, not the agents started below
 touch "$G/STATO.md"
 
 # API slots from the dashboard settings, else the argument

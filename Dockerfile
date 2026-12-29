@@ -11,7 +11,7 @@ COPY dashboard.py agent.py queue.sh pending.py team.py cli-run.sh cli-chat.py re
 COPY static ./static
 COPY keyring ./keyring
 COPY model-limits.json cli-rules.md docker/entrypoint.sh ./
-RUN chmod 755 /app/entrypoint.sh
+RUN chmod 755 /app/entrypoint.sh && chmod -R a+rX /app
 USER agent
 ENV HOME=/home/agent AGENT_DASH_HOST=0.0.0.0 AGENT_DATA=/data AGENT_WORKDIR=/workspace
 EXPOSE 8765
