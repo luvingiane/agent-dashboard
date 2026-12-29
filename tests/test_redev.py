@@ -201,6 +201,36 @@ case "$*" in devices*) echo 'List'; echo '%s device usb:1-4 model:X';;
         time.sleep(0.1)
         self.assertFalse(redev.answer({"op": "device", "id": i})["writes"][0]["ok"])
 
+    def test_drivers(self):
+        import readings
+        d = {x["key"]: x["state"] for x in readings.drivers({
+            "bus": "platform a name= driver=msm_dsi\ni2c 1-20 name=rmi4 driver=rmi4_i2c\ni2c 9-36 name=max17042 driver=\npci 0:1 name= driver=ath10k_pci\nplatform c name= driver=camss",
+            "schermo": "card0-DSI-1 connected 1080x1920", "interfacce": "3: wlan0: <UP> state UP", "fotocamere": "", "ingressi": 'N: Name="gpio-keys"',
+            "frequenze": "x/cpu/online: 0-3\nx/cpu/possible: 0-7"})}
+        self.assertEqual({k: d[k] for k in ("schermo", "tocco", "wifi", "tasti", "batteria", "fotocamere", "nfc", "processore")},
+                         {"schermo": "attivo", "tocco": "attivo", "wifi": "attivo", "tasti": "attivo", "batteria": "manca", "fotocamere": "parziale", "nfc": "manca", "processore": "parziale"})
+        self.assertEqual(readings.drivers({"bus": ""}), [])
+
+    def test_boot_from_ram(self):
+        put(TMP + "/data/builds/x/a", "")
+        plug("1-4", 8, "18d1:d00d", "ff/42/03")
+        redev.tick()
+        i = self.one()["id"]
+        put(TMP + "/data/builds/%s/ok.img" % i, "ANDROID!" + "\0" * 56 + "quiet" + "\0" * 600)
+        put(TMP + "/data/builds/%s/no.img" % i, "x")
+        b = {x["name"]: x for x in redev.answer({"op": "device", "id": i})["builds"]}
+        self.assertEqual((b["ok.img"]["cmdline"], b["no.img"]["valid"]), ("quiet", False))
+        for bad in ("no.img", "../../x", ""):
+            self.assertIn("error", redev.answer({"op": "boot", "id": i, "name": bad}))
+        self.assertIn("result", redev.answer({"op": "boot", "id": i, "name": "ok.img"}))
+        self.wait(i)
+        for _ in range(100):
+            if redev.answer({"op": "device", "id": i})["writes"]:
+                break
+            time.sleep(0.02)
+        with open(TMP + "/calls") as f:
+            self.assertRegex(f.read(), r"-s usb:1-4 boot \S+/ok\.img")
+
     def test_every_mode(self):
         for usb, iface, state in (("04e8:685d", "02/02/01", "download"), ("04e8:685e", "ff/42/01", "adb"), ("04e8:6860", "06/01/01", "senza-adb"),
                                   ("0e8d:2000", "02/02/01", "bootrom"), ("2207:330c", "ff/06/05", "bootrom"), ("18d1:d002", "02/0d/00", "gadget"),

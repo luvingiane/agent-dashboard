@@ -34,7 +34,7 @@ import subprocess
 import threading
 import time
 
-from readings import ANDROID, LINUX, ROOT, SECTIONS, facts, private
+from readings import ANDROID, LINUX, ROOT, SECTIONS, drivers, facts, private
 
 SYS = os.environ.get("REDEV_SYS", "/sys/bus/usb/devices")
 DEV = os.environ.get("REDEV_DEV", "/dev/bus/usb")
@@ -319,6 +319,42 @@ def perform(c, p, ok):
             save(c)
 
 
+def builds(c):
+    """Boot images kept for this phone: DATA/builds/<id>/*.img, with a note in <name>.txt."""
+    out = []
+    for p in sorted(glob.glob(os.path.join(DATA, "builds", c["id"], "*.img")), key=os.path.getmtime, reverse=True)[:60]:
+        with open(p, "rb") as f:
+            head = f.read(2048)
+        old = head[:8] == b"ANDROID!" and int.from_bytes(head[40:44], "little") < 3	# where the command line is
+        out.append({"name": os.path.basename(p), "size": os.path.getsize(p), "t": round(os.path.getmtime(p)), "note": read(p[:-4] + ".txt")[:400],
+                    "valid": head[:8] == b"ANDROID!", "cmdline": head[64:576].split(b"\0")[0].decode(errors="replace") if old else ""})
+    return out
+
+
+def boot(c, name):
+    """Boots an image from RAM: nothing is written, a restart brings the installed system back."""
+    b = next((b for b in builds(c) if b["name"] == name and b["valid"]), None)
+    if not b:
+        return {"error": "build non trovata o non valida"}
+    if c["state"] != "fastboot" or c.get("inferred"):
+        return {"error": "serve il telefono in fastboot, riconosciuto con certezza"}
+    if c.get("busy") or c.get("running"):
+        return {"error": "il telefono è occupato"}
+    c["running"] = p = {"n": int(time.time() * 1000), "cmd": "fastboot boot " + name, "why": "Avvio dalla RAM di " + name, "t": round(time.time()), "state": "fastboot"}
+
+    def go():
+        code, text = None, "errore"
+        try:
+            code, text = run(["fastboot", "-s", "usb:" + c["port"], "boot", os.path.join(DATA, "builds", c["id"], name)], 120)
+        finally:
+            with lock:
+                c.pop("running", None)
+                with open(os.path.join(CARDS, c["id"], "writes.jsonl"), "a") as f:
+                    f.write(json.dumps({**p, "ok": True, "code": code, "out": text[-4000:], "end": round(time.time())}, ensure_ascii=False) + "\n")
+    threading.Thread(target=go, daemon=True).start()
+    return {"result": "avvio in corso"}
+
+
 def start_recon(c):
     c["busy"] = {"label": "Avvio", "n": 0, "of": 0}
     threading.Thread(target=recon, args=(c,), daemon=True).start()
@@ -360,7 +396,7 @@ def join(c, into):
 def recon(c):
     d = os.path.join(CARDS, c["id"], "recon", time.strftime("%Y%m%d-%H%M%S"))
     os.makedirs(d, exist_ok=True)
-    index, got, priv, todo, start = [], {}, {}, [], c["state"]
+    index, got, priv, todo, start, texts = [], {}, {}, [], c["state"], {}
     try:
         todo = steps(c)
         for n, (section, name, label, argv, timeout) in enumerate(todo):
@@ -381,6 +417,7 @@ def recon(c):
                     new["Identità"] = {**new.get("Identità", {}), **got.get("Identità", {})}
                 merge(got, new)
                 priv.update(private(name, text))
+                texts[name] = text
     finally:
         with open(os.path.join(d, "index.json"), "w") as f:
             json.dump({"state": start, "t": round(time.time()), "complete": len(index) == len(todo), "files": index}, f)
@@ -388,6 +425,7 @@ def recon(c):
             c.pop("busy", None)
             merge(c["facts"], got)
             c.setdefault("private", {}).update(priv)
+            c["drivers"] = drivers(texts) or c.get("drivers", [])
             if len(index) != len(todo) and start in c.get("done", []):
                 c["done"].remove(start)	# interrupted: try again next time
             c["read"] = round(time.time())
@@ -408,7 +446,7 @@ def mask(text, card):
 def public(c):
     label, hint, readable = STATES[c["state"]]
     out = {k: c.get(k) for k in ("id", "name", "facts", "state", "port", "usb", "maker", "product", "speed", "tty",
-                                 "net", "inferred", "since", "seen", "first", "read", "busy", "ssh")}
+                                 "net", "inferred", "since", "seen", "first", "read", "busy", "ssh", "drivers")}
     out["facts"] = {k: c["facts"][k] for k in SECTIONS if k in c["facts"]}
     s, who = c.get("serial", ""), c["facts"].get("Identità", {})
     p = c.get("pending")
@@ -440,7 +478,7 @@ def answer(q):
             hist = [json.loads(x) for x in read(os.path.join(d, "history.jsonl")).splitlines()[-60:]]
             key = read(KEY + ".pub") if c.get("ssh") == "chiave" else ""
             done = [json.loads(x) for x in read(os.path.join(d, "writes.jsonl")).splitlines()[-30:]]
-            return {"device": public(c), "key": key, "writes": json.loads(mask(json.dumps(done[::-1], ensure_ascii=False), c)), "runs": runs, "history": [
+            return {"device": public(c), "key": key, "builds": builds(c), "writes": json.loads(mask(json.dumps(done[::-1], ensure_ascii=False), c)), "runs": runs, "history": [
                 dict(h, label=STATES.get(h["state"], (h["state"],))[0]) for h in reversed(hist)]}
         if op == "file":
             r, n = str(q.get("run", "")), str(q.get("name", ""))
@@ -452,6 +490,8 @@ def answer(q):
             return propose(c, str(q.get("cmd", "")), str(q.get("why", "")))
         if op == "decide":
             return decide(c, q.get("n"), q.get("ok") is True)
+        if op == "boot":
+            return boot(c, str(q.get("name", "")))
         if op == "private":
             return {"private": {**({"Seriale USB": c["serial"]} if c.get("serial") else {}), **c.get("private", {})}}
         if op == "join":

@@ -14,7 +14,7 @@ THERMAL = "for z in /sys/class/thermal/thermal_zone*; do echo \"$(cat $z/type 2>
 BUSES = ("for b in i2c spi platform sdio mmc usb pci slimbus soundwire iio; do for d in /sys/bus/$b/devices/*; do [ -e \"$d\" ] || continue; "
          "l=$(ls -l $d/driver 2>/dev/null); echo \"$b ${d##*/} name=$(cat $d/name 2>/dev/null) driver=${l##*/}\"; done; done")
 CPUFREQ = CAT % ("/sys/devices/system/cpu/cpu*/cpufreq/cpuinfo_m*_freq /sys/devices/system/cpu/cpu*/cpufreq/scaling_governor "
-                 "/sys/devices/system/cpu/cpu*/cpufreq/scaling_cur_freq /sys/devices/system/cpu/online")
+                 "/sys/devices/system/cpu/cpu*/cpufreq/scaling_cur_freq /sys/devices/system/cpu/online /sys/devices/system/cpu/possible")
 DT = "cat /proc/device-tree/model 2>/dev/null; echo; tr '\\0' '\\n' < /proc/device-tree/compatible 2>/dev/null"
 CONFIG = "zcat /proc/config.gz 2>/dev/null || gzip -dc /proc/config.gz 2>/dev/null"
 PSTORE = "R 'for f in /sys/fs/pstore/* /proc/last_kmsg; do [ -f $f ] && echo == $f && cat $f; done'"
@@ -281,4 +281,68 @@ def private(name, text):
         m = re.search(r"androidboot\.serialno=(\S+)", text)
         if m:
             out["Seriale"] = m.group(1)
+    return out
+
+
+# component: (label, driver bound on a bus, input name, name of an unbound device)
+PARTS = {
+    "schermo": ("Schermo", r"mdss|mdp|dsi|drm|fimd|panel|dpu|s6e|ili9", "", r"mdss|dsi|panel|display"),
+    "gpu": ("Grafica 3D", r"adreno|msm_gpu|a[3-7]xx|kgsl|mali|lima|panfrost|panthor|pvr|etnaviv", "", r"gpu|mali|kgsl"),
+    "tocco": ("Tocco", r"rmi4|synaptics|atmel_mxt|mxt|goodix|ft[56]\w+|himax|nvt|qt602240|melfas|stmfts|zinitix", r"touch|synaptics|goodix|mxt", r"touch|rmi4|qt602240"),
+    "tasti": ("Tasti", r"gpio-keys|pwrkey|gpio_keys", r"keys|pwrkey|power", ""),
+    "wifi": ("Wi-Fi", r"ath\d+k|brcmf|bcmdhd|dhd|wcn36|wlan|mt76|rtw|cnss", "", r"wlan|wifi|bcmdhd"),
+    "bluetooth": ("Bluetooth", r"hci|bluetooth|btqca|btbcm", "", r"bluetooth"),
+    "modem": ("Modem", r"q6v5-mss|modem|bam-dmux|\bipa\b|cp_booster|mdm", "", r"modem|mss"),
+    "audio": ("Audio", r"q6asm|q6afe|snd|wcd\d+|sbc|codec|tfa98|max98|mc1n2|wm8", "", r"codec|audio|wcd|tfa98|sound"),
+    "fotocamere": ("Fotocamere", r"camss|cci|imx\d+|ov\d+|s5k|m5mo|fimc|msm_cam", "", r"camera|imx\d+|ov\d{4}|s5k|m5mo"),
+    "sensori": ("Sensori", r"smgr|bmi\d|bma\d|lsm\d|lis\d|k3dh|k3g|ak\d{4}|ak8|cm\d{4}|mpu\d|tmd|ltr", r"accel|gyro|prox", r"accel|gyro|magn|ak\d{4}|k3"),
+    "batteria": ("Batteria e carica", r"battery|charger|fuel|smb\w*|max17\d+|max8997|bq\d+|qpnp-(?:fg|smb)", "", r"charger|battery|max17\d+|bq\d+"),
+    "vibrazione": ("Vibrazione", r"haptic|vibr|drv26|isa1200", r"haptic|vibr", r"haptic|vibr"),
+    "impronte": ("Impronte", r"fpc|fingerprint|\bgf_|silead|et5", r"fpc|finger", r"fpc|fingerprint"),
+    "nfc": ("NFC", r"nfc|pn5\d+|nxp-nci|s3fwrn", "", r"nfc|pn5\d+"),
+    "luci": ("Luci e LED", r"lpg|\bleds?|wled|flash", "", r"\bleds?\b|flash"),
+    "memoria": ("Memoria interna", r"sdhci|mmc|ufs|dw_mmc", "", ""),
+    "termica": ("Temperature", r"tsens|thermal|tmu", "", r"tsens|temp-alarm|tmu"),
+}
+
+
+def drivers(t):
+    """State of every component from the readings {name: text}. It tells whether a driver is attached and
+    what the system gets out of it, not whether it works well: only a person holding the phone knows that."""
+    rows = [(b, d, n, k) for b, d, n, k in re.findall(r"(?m)^(\S+) (\S+) name=(.*?) driver=(\S*)$", t.get("bus", ""))]
+    if not rows:
+        return []
+    keys = re.findall(r'N: Name="(.*?)"', t.get("ingressi", ""))
+    has = lambda n, pat: bool(re.search(pat, t.get(n, "")))	# noqa: E731
+    seen = {	# what userspace gets: True, False, or None when these readings cannot tell
+        "schermo": has("schermo", r" connected|Physical size") or None, "wifi": has("interfacce", r"(?m)^\d+: wl|^\S+ wlan soft"),
+        "gpu": None if "grafica" not in t else has("grafica", r"GLES: (?!.*(?:SwiftShader|llvmpipe|PixelFlinger))"),
+        "bluetooth": has("interfacce", r"\S+ bluetooth soft") or (True if has("bluetooth", r"(?i)address|enabled: true|state: ON") else None if "bluetooth" in t else False),
+        "modem": has("modem", r"Modem/|state: running") or has("proprieta", r"gsm.version.baseband\]: \[\w") or None,
+        "audio": has("schedeaudio", r"(?m)^\s*\d+ \["), "sensori": has("sensori", r"name: |\|"),
+        "fotocamere": has("fotocamere", r"name: |Number of (?:normal )?camera(?: device)?s:\s*[1-9]"),
+        "batteria": has("alimentazione", r"POWER_SUPPLY_CAPACITY=") or has("batteria", r"level: \d"), "memoria": has("partizioni", r"mmcblk|sd[a-f]"),
+        "termica": has("temperature", r"(?m)^\S+ -?\d+$")}
+    out = []
+    for key, (label, drv, inp, dev) in PARTS.items():
+        bound = list(dict.fromkeys(k for b, d, n, k in rows if k and re.search(drv, k, re.I)))
+        loose = list(dict.fromkeys((n or d) for b, d, n, k in rows if not k and dev and re.search(dev, d + " " + n, re.I)))
+        ins = [k for k in keys if inp and re.search(inp, k, re.I)]
+        got = seen.get(key, True if ins else None)
+        state = "attivo" if (bound or ins) and got is not False or got and not loose else "parziale" if bound or got else "manca"
+        if state == "attivo" and loose:
+            state = "parziale"
+        why = "driver: " + ", ".join(bound[:6]) if bound else "nessun driver riconosciuto"
+        if ins:
+            why += "; ingressi: " + ", ".join(ins[:3])
+        if got is False:
+            why += "; il sistema non lo vede"
+        if loose:
+            why += "; senza driver: " + ", ".join(loose[:4])
+        out.append({"key": key, "name": label, "state": state, "why": why})
+    cores = lambda k: sum(int(b or a) - int(a) + 1 for a, b in re.findall(r"(\d+)(?:-(\d+))?", (re.search(r"cpu/%s: (\S+)" % k, t.get("frequenze", "")) or [0, ""])[1]))	# noqa: E731
+    on, all_ = cores("online"), cores("possible")
+    gov = has("frequenze", r"scaling_governor")
+    out.append({"key": "processore", "name": "Processore", "state": "attivo" if gov and on >= all_ else "parziale",
+                "why": "%s core accesi su %s; " % (on or "?", all_ or "?") + ("frequenza regolata" if gov else "frequenza fissa: manca il driver che la regola")})
     return out

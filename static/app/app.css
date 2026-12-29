@@ -123,6 +123,7 @@ select.field{width:auto;max-width:100%;cursor:pointer;text-overflow:ellipsis}tex
 .tools--end{justify-content:flex-end}.time .muted{font-size:12.5px}a.pill{color:inherit;text-decoration:none}a.pill:hover{background:color-mix(in srgb,var(--text) 18%,transparent)}
 .adding{display:flex;align-items:flex-start;gap:14px;margin-top:14px;padding:14px}.adding>div{flex:1;min-width:0}.adding li,.waiting{display:flex;align-items:center;gap:8px;margin-top:5px;color:var(--muted)}.adding li.ok{color:var(--ok)}.waiting{justify-content:center;gap:12px;margin:26px 0;color:var(--text)}.tips{padding-left:18px;list-style:disc;color:var(--muted);font-size:13.5px}.tips li{margin:4px 0}.spin{flex:none}
 
+.chips--in{padding:0 0 12px}.drv li{display:flex;align-items:center;gap:12px;padding:11px 14px}.drv li+li{border-top:1px solid var(--line)}.drv li>div{flex:1;min-width:0}.drv small{display:block;color:var(--muted)}.drv+p{margin-top:10px;font-size:13px}.drv summary{cursor:pointer;color:var(--muted);font-size:12.5px}.drv code{font-size:12px}
 /* a change on a phone waiting for the owner */
 .ask{margin:0 0 18px;border-color:color-mix(in srgb,var(--warning) 60%,transparent)}.help__chat .ask{margin:14px 20px 0}.ask>header .icon{color:var(--warn)}.ask p{margin:8px 0;white-space:pre-wrap}.ask pre{max-height:220px;margin:0;padding:11px 13px;overflow:auto;border-radius:var(--r-sm);background:var(--hover);white-space:pre-wrap}.ask footer{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:8px;margin-top:12px}.ask footer small{margin-right:auto;color:var(--muted)}
 
@@ -174,6 +175,7 @@ select.field{width:auto;max-width:100%;cursor:pointer;text-overflow:ellipsis}tex
   .work__head{padding:8px 10px}.work__head h2{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}.talk{padding:14px}.composer{padding:8px 12px}.line time{display:none}.side{width:100vw}.msg--me{margin-left:6%}
   .wrap,.devices{padding:14px 14px 40px}.bench{display:block}.devices--open .bench__list{display:none}.device__head{flex-wrap:wrap}.device__do{flex-direction:row!important;width:100%}.device__do .btn{flex:1;min-height:42px}.sheets{columns:1}.notice{flex-wrap:wrap}.modes{font-size:10px}.cards{grid-template-columns:minmax(0,1fr)}.two{grid-template-columns:1fr}
   .btn{min-height:38px}.btn.btn--icon{width:40px;height:40px}.chips button{min-height:36px}.pref:not(.pref--stack):has(>.field:not([type=number])){display:block}.pref>.field:not([type=number]){width:100%;margin-top:8px}.rows--models small{display:none}.rows small{white-space:nowrap}.trio .field{width:70px}.trio label:has([step]) .field{width:104px}
+  .drv li{flex-wrap:wrap}.drv li>div{flex-basis:100%}
   .top>.pill{display:none}.top h1{white-space:nowrap}
   .help{display:flex;flex-direction:column}.help__list{display:none}.help__chat{flex:1}.help__pick{display:flex;gap:8px;padding:8px 12px;border-bottom:1px solid var(--line)}.help__pick select{flex:1;min-width:0}.opts label span{display:none}
   .toasts{bottom:78px}.dialog{margin:auto auto 12px}.dialog.search{margin-top:12px}}

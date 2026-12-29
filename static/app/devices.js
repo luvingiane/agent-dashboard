@@ -1,5 +1,5 @@
 /* Phones on the USB bench: who they are, everything that can be read, their tasks. Nothing here writes to a phone. */
-import {html,useState,useEffect,useMemo,useFocus,usePoll,usePicture,api,act,toast,go,ago,when,num,titleOf,cx,Icon,Btn,Pill,Empty,Loaded,Problem,Dialog,Tabs,Select} from "./core.js";
+import {html,useState,useEffect,useMemo,useFocus,usePoll,usePicture,api,act,toast,confirmIt,go,ago,when,num,titleOf,cx,Icon,Btn,Pill,Empty,Loaded,Problem,Dialog,Tabs,Select} from "./core.js";
 import {BRANDS} from "./brands.js";
 import {NewTask,phoneName} from "./tasks.js";
 
@@ -68,6 +68,22 @@ function Jobs({d,jobs,onNew,onGen,busy}){
   return mine.length?html`<p class="muted">${mine.length} compiti, ${run} in corso.</p><ul class="group rows">${mine.map(t=>html`<li key=${t.num}><a href=${"#/compiti/"+t.num}><i class=${"dot dot--"+({"in corso":"run","in coda":"wait",fermo:"stop",fatto:"done"}[t.state])}></i><small>${t.num}</small><span>${titleOf(t)}</span>${t.category!=="nuovo"&&html`<${Pill}>${t.category}<//>`}<small>${t.state==="in corso"?num(t.steps)+" passi":ago(t.end)||t.state}</small></a></li>`)}</ul>`
     :html`<${Empty} icon="tasks" title="Nessun compito per questo telefono">L'IA può prepararli da sola partendo da quello che ha letto.<br/><${Btn} kind="primary" icon="think" disabled=${busy} onClick=${onGen}>Genera compiti<//> <${Btn} onClick=${onNew}>Scrivine uno<//><//>`}
 
+const DST={attivo:["success","check","Attivo"],parziale:["warning","warning","Da completare"],manca:["danger","close","Manca"]};
+/* one component at a time: the AI writes that task only, from this phone's readings */
+function Drivers({d,jobs,busy,reload}){
+  const [f,setF]=useState(""),ds=d.drivers||[],n=k=>ds.filter(x=>x.state===k).length,mine=(jobs.data?.jobs||[]).filter(j=>j.device===d.id&&["in corso","in coda"].includes(j.state));
+  if(!ds.length)return html`<${Empty} icon="extension" title="Stato dei driver non ancora noto">Serve una lettura con il telefono avviato, in Android o in Linux. In fastboot e Download i driver non si vedono.<//>`;
+  const gen=x=>act(()=>api("device/generate",{id:d.id,max:1,goal:`Un solo compito, solo sul componente «${x.name}» (${x.state}). Situazione letta dal telefono: ${x.why}. ${x.state==="attivo"?"Verificare che il driver sia completo e proporre i miglioramenti.":"Capire che chip è, cosa manca e scrivere il driver o le modifiche al device tree per farlo funzionare."}`}),"Preparo il compito: "+x.name).then(reload);
+  return html`<div class="chips chips--in" role="group" aria-label="Stato">${[["","Tutti",ds.length],...Object.entries(DST).map(([k,v])=>[k,v[2],n(k)])].map(([k,t,c])=>html`<button key=${k} type="button" aria-pressed=${f===k?"true":"false"} onClick=${()=>setF(k)}>${t}<small>${c}</small></button>`)}</div>
+    <ul class="group drv">${ds.filter(x=>!f||x.state===f).sort((a,b)=>["manca","parziale","attivo"].indexOf(a.state)-["manca","parziale","attivo"].indexOf(b.state)).map(x=>{const s=DST[x.state],on=mine.find(j=>j.category===x.key||j.title.toLowerCase().includes(x.name.toLowerCase()));
+      return html`<li key=${x.key}><div><b>${x.name}</b><small>${x.why}</small></div><${Pill} kind=${s[0]} icon=${s[1]}>${s[2]}<//>${on?html`<a class="btn" href=${"#/compiti/"+on.num}>Compito ${on.num}</a>`:html`<${Btn} icon="think" disabled=${busy} onClick=${()=>gen(x)}>Genera compito<//>`}</li>`})}</ul>
+    <p class="muted">«Attivo» vuol dire che il driver è agganciato e il sistema lo vede. Se funziona bene lo può dire solo chi ha il telefono in mano.</p>`}
+function Builds({d,list,reload}){
+  const boot=async b=>{if(await confirmIt({title:"Avviare questa build?",text:`${b.name} parte dalla RAM di ${nameOf(d)}. Non viene installata: al riavvio torna il sistema di prima.`,yes:"Avvia"}))await act(()=>api("device/boot",{id:d.id,name:b.name}),"Avvio in corso").then(reload)};
+  if(!list.length)return html`<${Empty} icon="download" title="Nessuna build per questo telefono">Le immagini di avvio compaiono qui quando vengono preparate sul server.<//>`;
+  return html`${d.state!=="fastboot"&&html`<div class="notice"><${Icon} n="info"/><span>Per avviarne una metti il telefono in fastboot. Puoi chiederlo a Claude nell'Assistente.</span></div>`}
+    <ul class="group drv">${list.map(b=>html`<li key=${b.name}><div><b>${b.name}</b><small>${b.note||"Nessuna nota"}</small><small>${(b.size/1e6).toFixed(1)} MB · ${when(b.t)}</small>${b.cmdline&&html`<details><summary>Riga di avvio</summary><code>${b.cmdline}</code></details>`}</div>${!b.valid&&html`<${Pill} kind="danger">Non valida<//>`}<${Btn} icon="play" disabled=${!b.valid||d.state!=="fastboot"||d.running} onClick=${()=>boot(b)}>Avvia dalla RAM<//></li>`)}</ul>`}
+
 function Generate({d,onClose,reload}){
   const [goal,setGoal]=useState(GOAL),[max,setMax]=useState(8);
   const send=async e=>{e.preventDefault();if(await act(()=>api("device/generate",{id:d.id,goal,max:+max}),"Generazione avviata")){onClose();reload()}};
@@ -98,7 +114,7 @@ function Detail({id,list,jobs,conf}){
   const p=usePoll("device/"+encodeURIComponent(id),2500),[tab,setTab]=useState("facts"),[gen,setGen]=useState(false),[fresh,setFresh]=useState(false);
   const g=p.data?.gen;
   useEffect(()=>{if(g&&g.state!=="lavora"&&g.tasks?.length){jobs.reload();setTab("tasks")}},[g?.state]);
-  return html`<section class="device"><${Loaded} p=${p} n=${4} h=${90}>${({device:d,runs,history,key:pub,writes=[]})=>{
+  return html`<section class="device"><${Loaded} p=${p} n=${4} h=${90}>${({device:d,runs,history,key:pub,writes=[],builds=[]})=>{
     const reload=()=>{p.reload();list.reload()},read=()=>act(()=>api("device/recon",{id:d.id}),"Lettura avviata").then(p.reload),k=kind(d),work=g?.state==="lavora";
     const mode=["non-autorizzato","adb-offline","senza-adb"].includes(d.state)?"adb":d.state,mine=(jobs.data?.jobs||[]).filter(j=>j.device===d.id).length;
     return html`<header class="device__head"><${Pic} d=${d} big/><div><${Name} d=${d} reload=${reload}/>
@@ -111,9 +127,9 @@ function Detail({id,list,jobs,conf}){
       ${g?.state==="errore"&&html`<${Problem} text=${"Compiti non generati: "+g.text} retry=${()=>setGen(true)}/>`}
       ${d.present&&(!d.readable||d.state==="senza-adb"||d.state==="bootrom")&&html`<${Problem} text=${d.hint}/>`}${d.state==="crash"&&html`<${Problem} text="Il telefono è andato in crash. Per farlo ripartire tieni premuto il tasto di accensione."/>`}
       ${pub&&d.present&&html`<${KeyNotice} pub=${pub}/>`}${d.inferred&&html`<${Join} d=${d} list=${list.data?.devices||[]} reload=${reload}/>`}
-      <${Tabs} label="Sezioni del telefono" value=${tab} onChange=${setTab} tabs=${[["facts","Scheda"],["tasks","Compiti",mine],["reads","Letture",runs[0]?.files.length||0],["writes","Modifiche",writes.length],["time","Cronologia"]]}/>
+      <${Tabs} label="Sezioni del telefono" value=${tab} onChange=${setTab} tabs=${[["facts","Scheda"],["drivers","Driver",(d.drivers||[]).filter(x=>x.state!=="attivo").length||undefined],["builds","Build",builds.length],["tasks","Compiti",mine],["reads","Letture",runs[0]?.files.length||0],["writes","Modifiche",writes.length],["time","Cronologia"]]}/>
       <div class="proj__body" role="tabpanel">${tab==="facts"?html`<${Facts} d=${d}/><${PhotoButton} d=${d} reload=${reload}/>`:tab==="tasks"?html`${mine>0&&html`<div class="tools tools--end"><${Btn} icon="add" onClick=${()=>setFresh(true)}>Nuovo compito<//></div>`}<${Jobs} d=${d} jobs=${jobs} busy=${work} onGen=${()=>setGen(true)} onNew=${()=>setFresh(true)}/>`
-        :tab==="writes"?(writes.length?writes.map(w=>html`<details class="group run" key=${w.n}><summary><${Icon} n=${!w.ok?"close":w.code===0?"check":"warning"}/><b>${w.why.slice(0,90)||w.cmd.slice(0,90)}</b><small>${w.ok?(w.code===0?"eseguito":"errore "+w.code):"rifiutato"} · ${when(w.t)}</small></summary><pre class="log">${"$ "+w.cmd+"\n\n"+w.out}</pre></details>`):html`<${Empty} icon="lock" title="Nessuna modifica">Gli agenti non possono toccare i telefoni. Solo Claude può chiederlo, e parte se confermi tu.<//>`)
+        :tab==="drivers"?html`<${Drivers} d=${d} jobs=${jobs} busy=${work||!!d.busy} reload=${p.reload}/>`:tab==="builds"?html`<${Builds} d=${d} list=${builds} reload=${reload}/>`:tab==="writes"?(writes.length?writes.map(w=>html`<details class="group run" key=${w.n}><summary><${Icon} n=${!w.ok?"close":w.code===0?"check":"warning"}/><b>${w.why.slice(0,90)||w.cmd.slice(0,90)}</b><small>${w.ok?(w.code===0?"eseguito":"errore "+w.code):"rifiutato"} · ${when(w.t)}</small></summary><pre class="log">${"$ "+w.cmd+"\n\n"+w.out}</pre></details>`):html`<${Empty} icon="lock" title="Nessuna modifica">Gli agenti non possono toccare i telefoni. Solo Claude può chiederlo, e parte se confermi tu.<//>`)
         :tab==="reads"?html`<${Readings} id=${d.id} runs=${runs}/>`:html`<ol class="time">${history.map((h,i)=>html`<li key=${h.t+h.state} class=${cx(BAD.includes(h.state)&&"alarm",i===0&&"on")}><i></i><b>${h.label}</b><span class="muted">presa ${h.port}</span><time>${when(h.t)}</time></li>`)}</ol>`}</div>
       ${gen&&html`<${Generate} d=${d} onClose=${()=>setGen(false)} reload=${p.reload}/>`}
       ${fresh&&html`<${NewTask} conf=${conf.data} device=${d.id} devices=${list.data?.devices||[]} onClose=${()=>setFresh(false)} onDone=${n=>{jobs.reload();go("compiti",n)}}/>`}`}}<//></section>`}

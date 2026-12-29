@@ -1627,10 +1627,10 @@ class H(BaseHTTPRequestHandler):
                     return self.js(403, {"error": "solo Claude può chiedere di scrivere su un telefono"})
                 d = redev(op="propose", id=str(body.get("id", "")), cmd=str(body.get("cmd", "")), why=str(body.get("why", "")))
                 return self.js(409 if "error" in d else 200, d)
-            if self.path == "/api/device/decide":	# only the owner, from the page: the PIN is asked here even to local processes
+            if self.path in ("/api/device/decide", "/api/device/boot"):	# only the owner, from the page: the PIN is asked here even to local processes
                 if not PIN or self.headers.get("X-Pin", "") != PIN or self.headers.get("X-Page", "") != "1":
                     return self.js(403, {"error": "la conferma si dà dalla pagina"})
-                d = redev(op="decide", id=str(body.get("id", "")), n=body.get("n"), ok=body.get("ok") is True)
+                d = redev(op="boot", id=str(body.get("id", "")), name=str(body.get("name", ""))) if self.path.endswith("boot") else redev(op="decide", id=str(body.get("id", "")), n=body.get("n"), ok=body.get("ok") is True)
                 return self.js(409 if "error" in d else 200, d)
             if self.path == "/api/device/generate":
                 i = str(body.get("id", ""))
