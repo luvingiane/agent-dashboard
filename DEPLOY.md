@@ -2,6 +2,14 @@
 
 Il server deve restare acceso e avere Docker Engine con Docker Compose v2. La sandbox usa bubblewrap con gli spazi utente e di rete del kernel. Sul server Linux verifica che i namespace utente non siano disattivati (`kernel.unprivileged_userns_clone=1`, se il kernel prevede questa opzione). Il container gira come utente non root, senza capability e con `no-new-privileges`; Compose disattiva il profilo seccomp predefinito perché blocca `unshare`, necessario a bubblewrap. Non esporre la porta direttamente su Internet: usa una rete privata o un proxy HTTPS.
 
+## Proxmox: LXC nuova con un comando
+
+`lxc.sh` (vedi README) fa tutto da solo. Dopo, nella LXC (`pct enter ID`):
+
+- firewall: `/etc/agent-firewall.nft` (`lan` = chi apre la pagina, `casa_ok` = cosa raggiungono gli agenti nella rete di casa,
+  per esempio i computer con le CLI via SSH), poi `systemctl restart agent-firewall`;
+- aggiornare: `cd /srv/agents/agent-dashboard && runuser -u agent -- git pull --ff-only && ./install.sh --no-cosmos`.
+
 ## Installer automatico
 
 ```sh

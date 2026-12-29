@@ -31,6 +31,18 @@ queue of Markdown tasks, keep them honest, and watch them work from a browser.
 - **Token budget**: a shared ledger keeps all agents together under a tokens-per-minute
   cap (`AGENT_TPM_LIMIT`) and each model under its own limits (learned from 429s).
 
+## Install on Proxmox, one command
+
+On the Proxmox host, as root:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/luvingiane/agent-dashboard/main/lxc.sh | bash -s -- --gateway https://your-gateway/v1
+```
+
+It makes a new Debian 13 LXC with the dashboard, the queue and the agents, and leaves the existing ones alone. The LXC is closed:
+unprivileged, no root password, SSH off, random PIN, automatic updates. Your network reaches port 8765 only; the agents reach the
+Internet and the gateway, not your home network. `--telefoni` also gives it the USB phones. The options are at the top of `lxc.sh`.
+
 ## Quick start
 
 ```bash

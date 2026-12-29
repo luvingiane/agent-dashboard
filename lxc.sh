@@ -238,11 +238,12 @@ UseNTP=no
 UseHostname=no
 END
   systemctl daemon-reload; systemctl enable -q --now systemd-networkd redev; networkctl reload
+  systemctl disable -q systemd-networkd-wait-online.service	# it would hold the boot for two minutes: networkd only has the phones
 fi
 
 systemctl enable -q --now docker
 ./install.sh --no-cosmos
-chown -R agent:agent $D
+chown -R agent:agent $D; git config --system --add safe.directory $D
 rm -f /root/repo.bundle /root/inside.sh
 systemctl start $T
 for _ in $(seq 30); do curl -fs -o /dev/null http://127.0.0.1:8765/ && break; sleep 1; done

@@ -31,6 +31,18 @@ lavorare dal browser.
   tetto di token al minuto (`AGENT_TPM_LIMIT`) e ogni modello sotto i suoi limiti
   (imparati dagli errori 429).
 
+## Installazione su Proxmox, un comando
+
+Sul server Proxmox, come root:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/luvingiane/agent-dashboard/main/lxc.sh | bash -s -- --gateway https://il-tuo-gateway/v1
+```
+
+Crea una LXC Debian 13 nuova con dashboard, coda e agenti, e non tocca quelle esistenti. La LXC è chiusa: non privilegiata,
+root senza password, SSH spento, PIN casuale, aggiornamenti automatici. Dalla tua rete si apre solo la porta 8765; gli agenti
+raggiungono Internet e il gateway, non la rete di casa. Con `--telefoni` riceve anche i telefoni USB. Le opzioni sono in cima a `lxc.sh`.
+
 ## Avvio rapido
 
 ```bash
