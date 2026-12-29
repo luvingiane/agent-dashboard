@@ -135,7 +135,7 @@ def sources(codename, say):
                     deps = json.load(f)
             except (OSError, ValueError):
                 deps = []
-            names = [x["repository"] for x in deps if re.fullmatch(r"android_(kernel|device)_\w+", x.get("repository", ""))]
+            names = [x["repository"] for x in deps if re.fullmatch(r"android_(kernel|device)_[\w-]+", x.get("repository", ""))]
             for n in [n for n in names if "_device_" in n][:1]:	# the kernel is often a dependency of the common tree
                 if clone("https://github.com/LineageOS/" + n, os.path.join(base, "comune"), say, repo["default_branch"]):
                     out["parte comune del chip (LineageOS)"] = os.path.join(base, "comune")
