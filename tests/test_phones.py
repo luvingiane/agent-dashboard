@@ -22,6 +22,13 @@ class Phones(unittest.TestCase):
         self.assertEqual(phones.queries({"brand": "OnePlus", "product": "OnePlus 2 op2boot"}), ["OnePlus 2"])
         self.assertEqual(phones.queries({"product": "Android", "facts": {"Identità": {"Scheda": "OnePlus 2 (A2003)"}}}), ["OnePlus 2"])
 
+    def test_own_photo(self):
+        d = tempfile.mkdtemp()
+        self.assertEqual(phones.own_photo("d1", d), "")
+        self.assertTrue(phones.own_photo("../d1", d, b"x").startswith("foto-d1.jpeg?"))
+        self.assertEqual(os.listdir(d), ["foto-d1.jpeg"])
+        self.assertEqual(phones.own_photo("d1", d, b""), "")
+
     def test_parse(self):
         call = {"tool_calls": [{"function": {"name": "submit_tasks", "arguments": json.dumps({"tasks": [TASK, {"title": "vuoto"}, 3]})}}]}
         self.assertEqual(phones.parse_tasks(call), [TASK])

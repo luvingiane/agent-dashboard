@@ -25,6 +25,7 @@ agent.py: judge, CLIs), priority.json, task-models.json. The API key goes to
 keyring/ (~/.config/agent-keys/keys.json, mode 600), never into the project.
 A correction or a new task starts queue.sh (next to this file) if no queue runs.
 """
+import base64
 import glob
 import json
 import os
@@ -1349,8 +1350,8 @@ MEDIA = os.path.join(G, "device-media")	# photos of the phone models
 
 
 def with_media(d):
-    """A phone's card plus the commercial name and photo of its model."""
-    d["media"] = phones.media(d, MEDIA)
+    """A phone's card plus the commercial name of its model and the owner's photo."""
+    d["media"] = {**phones.media(d, MEDIA), "photo": phones.own_photo(d["id"], MEDIA)}
     return d
 
 
@@ -1421,6 +1422,8 @@ class H(BaseHTTPRequestHandler):
             return self.js(403, {"error": "pin"})
         if path == "/api/assistant":
             return self.js(200, assistant.status())
+        if path == "/api/assistant/commands":
+            return self.js(200, assistant.commands())
         m = re.fullmatch(r"/api/assistant/([0-9a-f-]{36})", path)
         if m:
             return self.js(200, assistant.read_chat(m.group(1)))
@@ -1429,11 +1432,11 @@ class H(BaseHTTPRequestHandler):
             for x in d.get("devices", []):
                 with_media(x)
             return self.js(200, d)
-        m = re.fullmatch(r"/api/device-photo/([a-z0-9-]{1,60}\.(?:jpeg|png|webp))", path)
+        m = re.fullmatch(r"/api/device-photo/(foto-[a-z0-9_-]{1,60}\.jpeg)", path)
         if m:
             try:
                 with open(os.path.join(MEDIA, m.group(1)), "rb") as f:
-                    return self.send(200, f.read(), "image/" + m.group(1).rsplit(".", 1)[1])
+                    return self.send(200, f.read(), "image/jpeg")
             except OSError:
                 return self.js(404, {"error": "not found"})
         m = re.fullmatch(r"/api/device/([a-z0-9_-]{1,60})(?:/(\d{8}-\d{6})/([a-z]{1,30}))?", path)
@@ -1606,10 +1609,19 @@ class H(BaseHTTPRequestHandler):
                 return self.js(409 if "error" in d else 200, d)
             if self.path.startswith("/api/assistant/"):
                 op, text = self.path[len("/api/assistant/"):], lambda k: str(body.get(k, ""))
-                d = assistant.send(text("chat"), text("text"), text("model")) if op == "send" else assistant.stop(text("chat")) if op == "stop" \
+                d = assistant.send(text("chat"), text("text"), text("model"), text("effort"), body.get("plan") is True, text("pony")) if op == "send" else assistant.delete(text("chat")) if op == "delete" else assistant.stop(text("chat")) if op == "stop" \
                     else assistant.login_start() if op == "login" else assistant.login_code(text("code").strip()) if op == "code" \
                     else (assistant.login_stop(), {"result": "annullato"})[1] if op == "cancel" else {"error": "operazione sconosciuta"}
                 return self.js(409 if "error" in d else 200, d)
+            if self.path == "/api/device/photo":	# a small JPEG made by the page; empty = back to the drawing
+                try:
+                    data = base64.b64decode(str(body.get("data", "")), validate=True)
+                except ValueError:
+                    data = b"?"
+                if data and not data.startswith(b"\xff\xd8\xff") or "error" in redev(op="device", id=str(body.get("id", ""))):
+                    return self.js(400, {"error": "foto non valida"})
+                phones.own_photo(str(body["id"]), MEDIA, data)
+                return self.js(200, {"result": "ok"})
             if self.path == "/api/device/propose":	# only Claude: the Assistant's key, or the owner's PIN (Claude on his computer)
                 if not (assistant.TOKEN == self.headers.get("X-Claude", "") or PIN and self.headers.get("X-Pin", "") == PIN):
                     return self.js(403, {"error": "solo Claude può chiedere di scrivere su un telefono"})

@@ -74,6 +74,20 @@ class Assistant(unittest.TestCase):
         self.assertIn("Proprietario: rotto", seen["said"])
         self.assertEqual(ms[2]["text"], "riprova")
 
+    def test_options(self):
+        c = assistant.command("x", True, model="opus", effort="high", plan=True, pony="ultra")
+        self.assertEqual((c[c.index("--effort") + 1], c[c.index("--permission-mode") + 1]), ("high", "plan"))
+        self.assertIn("mcp__dashboard__create_task", c[c.index("--disallowedTools") + 1])	# a plan starts nothing
+        self.assertIn("livello ultra", c[-1])
+        self.assertNotIn("mcp__dashboard__create_task", " ".join(assistant.command("x", True)))
+        with open(TMP + "/home/.credentials.json", "w") as f:
+            f.write('{"claudeAiOauth": {"x": 1}}')
+        self.assertIn("error", assistant.send("", "ciao", effort="--danger"))
+        os.makedirs(TMP + "/home/skills/prova")
+        with open(TMP + "/home/skills/prova/SKILL.md", "w") as f:
+            f.write("---\nname: prova\ndescription: Una prova.\n---\n")
+        self.assertIn({"name": "prova", "text": "Una prova.", "kind": "skill"}, assistant.commands()["commands"])
+
     def test_mcp(self):
         calls = []
 

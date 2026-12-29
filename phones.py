@@ -1,9 +1,8 @@
-"""What the dashboard knows about a phone model beyond its USB port: name and photo
-(Wikidata and Wikimedia Commons), sources to work on (LineageOS, mainline), and the
-tasks an AI writes from its readings. Only the model name ever goes out for the photo;
+"""What the dashboard knows about a phone model beyond its USB port: commercial name
+(Wikidata), sources to work on (LineageOS, mainline), and the
+tasks an AI writes from its readings. Only the model name ever goes out for it;
 the models get readings already masked by redev.py.
 """
-import html
 import json
 import os
 import re
@@ -41,52 +40,31 @@ def queries(d):
     return [q for q in dict.fromkeys((model, board, usb, d.get("name", ""))) if len(q) > 3]
 
 
-def commons_file(name):
-    """A photo of the model on Wikimedia Commons, by title: the front if there is one."""
-    found = get_json("https://commons.wikimedia.org/w/api.php?format=json&action=query&list=search&srnamespace=6&srlimit=20&srsearch="
-                     + urllib.parse.quote('intitle:"%s" filetype:bitmap' % name.replace('"', "")))["query"]["search"]
-
-    def score(x):
-        t = x["title"][5:]
-        rest = t[len(name):] if t.lower().startswith(name.lower()) else " ?"
-        return (bool(re.search(r"(?i)back|bottom|label|packag|box|logo|screenshot|shot on|top\b|side", t)),
-                bool(re.match(r"(?i)\s*(plus|pro|mini|lite|max|ultra|neo|\w?\d)", rest)), not re.search(r"(?i)front|cropped", t), rest == " ?", len(t))
-    best = min(found, key=score, default=None)
-    return best["title"][5:] if best and not score(best)[0] and not score(best)[1] else ""
-
-
-def find_media(q, folder):
-    api = "https://www.wikidata.org/w/api.php?format=json&"
-    hits = get_json(api + "action=wbsearchentities&language=en&uselang=it&type=item&limit=5&search=" + urllib.parse.quote(q))["search"]
-    for h in hits:
-        if not re.search(r"(?i)phone|tablet|telefon|android|galaxy|variant", h.get("description", "")):
-            continue
-        ent = get_json(api + "action=wbgetentities&props=claims|labels&languages=it|en&ids=" + h["id"])["entities"][h["id"]]
-        img = ent["claims"].get("P18")
-        img = img[0]["mainsnak"]["datavalue"]["value"] if img else ""
-        out = {"title": (ent["labels"].get("it") or ent["labels"].get("en") or {}).get("value") or h.get("label", q),
-               "page": "https://www.wikidata.org/wiki/" + h["id"], "photo": ""}
-        img = img or commons_file((ent["labels"].get("en") or {}).get("value") or out["title"])
-        if img:
-            info = next(iter(get_json("https://commons.wikimedia.org/w/api.php?format=json&action=query&prop=imageinfo&iiprop=url|extmetadata&iiurlwidth=500&titles="
-                                      + urllib.parse.quote("File:" + img))["query"]["pages"].values()))["imageinfo"][0]
-            meta = info["extmetadata"]
-            text = lambda k: html.unescape(re.sub(r"<.*?>", "", meta.get(k, {}).get("value", ""))).strip()[:120]	# noqa: E731
-            url = info["thumburl"]
-            if (urllib.parse.urlsplit(url).hostname or "").endswith(".wikimedia.org"):
-                with urllib.request.urlopen(urllib.request.Request(url, headers=UA), timeout=20) as r:
-                    data, kind = r.read(3_000_000), r.headers.get_content_type()
-                if kind in ("image/jpeg", "image/png", "image/webp"):
-                    name = slug(q) + "." + kind.split("/")[1]
-                    with open(os.path.join(folder, name), "wb") as f:
-                        f.write(data)
-                    out.update(photo=name, author=text("Artist"), license=text("LicenseShortName"), page=info["descriptionurl"])
-        return out
+def find_media(q):
+    """Commercial name of a model, from Wikidata. No photos: the free ones show boxes and hands."""
+    api = "https://www.wikidata.org/w/api.php?format=json&action=wbsearchentities&language=en&uselang=it&type=item&limit=5&search="
+    for h in get_json(api + urllib.parse.quote(q))["search"]:
+        if re.search(r"(?i)phone|tablet|telefon|android|galaxy|variant", h.get("description", "")):
+            return {"title": h.get("label", q), "page": "https://www.wikidata.org/wiki/" + h["id"]}
     return {}
 
 
+def own_photo(device, folder, data=None):
+    """The owner's photo of a phone: its file name, after saving `data` (a JPEG) if given."""
+    name = "foto-" + re.sub(r"[^a-z0-9_-]", "", device) + ".jpeg"
+    path = os.path.join(folder, name)
+    if data is not None:
+        os.makedirs(folder, exist_ok=True)
+        if data:
+            with open(path, "wb") as f:
+                f.write(data)
+        elif os.path.exists(path):
+            os.remove(path)
+    return "%s?%d" % (name, os.path.getmtime(path)) if os.path.exists(path) else ""
+
+
 def media(d, folder):
-    """Cached name and photo of the model; looked up once, in the background."""
+    """Cached commercial name of the model; looked up once, in the background."""
     for q in queries(d):
         path = os.path.join(folder, slug(q) + ".json")
         try:
@@ -95,7 +73,7 @@ def media(d, folder):
         except (OSError, ValueError):
             m = None
         if m and m.get("title"):
-            return m
+            return {"title": m["title"], "page": m.get("page", "")}
         if m is not None and time.time() - os.path.getmtime(path) < 7 * 86400:
             continue	# nothing there: the next name
         with lock:
@@ -106,11 +84,11 @@ def media(d, folder):
         def look(q=q, path=path):
             try:
                 os.makedirs(folder, exist_ok=True)
-                found = find_media(q, folder)
+                found = find_media(q)
                 with open(path, "w") as f:
                     json.dump(found, f, ensure_ascii=False)
             except Exception as e:	# network, changed answer: try again in a while
-                print("foto %s: %s" % (q, e), flush=True)
+                print("nome %s: %s" % (q, e), flush=True)
                 time.sleep(300)
             finally:
                 looking.discard(q)

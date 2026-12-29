@@ -10,8 +10,21 @@ const GOAL="Far funzionare tutto l'hardware con un kernel Linux recente (mainlin
 
 function Brand({d}){const k=Object.keys(BRANDS).find(b=>((d.brand||"")+" "+(d.media?.title||"")).toLowerCase().includes(b));
   return k?html`<svg class="brand" viewBox="0 0 24 24" role="img" aria-label=${k}><path d=${BRANDS[k]}/></svg>`:null}
+/* a phone drawn from what we know of it: its proportions, a Home key where there was one, the maker's logo */
+function Drawing({d}){
+  const res=/(\d{3,4})\s*x\s*(\d{3,4})/.exec(d.facts?.Schermo?.["Risoluzione"]||d.facts?.Schermo?.["Pannello"]||""),dim=res?[+res[1],+res[2]].sort((a,b)=>a-b):[9,16];
+  const ratio=Math.min(2.3,Math.max(1.4,dim[1]/dim[0])),old=ratio<1.9,w=52,sw=old?44:48,sh=sw*ratio,top=old?11:3,bot=old?13:3,h=sh+top+bot,x=(w-sw)/2,b=Object.keys(BRANDS).find(k=>((d.brand||"")+" "+(d.media?.title||"")+" "+(d.name||"")+" "+(d.maker==="Google"?"":d.maker||"")).toLowerCase().includes(k)),home=old&&(b==="samsung"||b==="oneplus");
+  return html`<svg class="phone" viewBox=${`-1 -1 ${w+2} ${h+2}`} role="img" aria-label=${"Disegno di "+(d.media?.title||"un telefono")}><rect class="phone__body" width=${w} height=${h} rx=${old?7:9}/><rect class="phone__screen" x=${x} y=${top} width=${sw} height=${sh} rx=${old?1.5:6.5}/>
+    ${b&&html`<svg x=${w/2-10} y=${top+sh/2-10} width="20" height="20" viewBox="0 0 24 24"><path class="phone__logo" d=${BRANDS[b]}/></svg>`}
+    ${old?html`<rect class="phone__part" x=${w/2-5} y="5" width="10" height="1.6" rx=".8"/>${home&&html`<rect class="phone__key" x=${w/2-6} y=${top+sh+3.6} width="12" height="5.4" rx="2.4"/>`}`:html`<circle class="phone__part" cx=${w/2} cy="7" r="1.5"/>`}</svg>`}
 function Pic({d,big}){const u=usePicture(d.media?.photo?"device-photo/"+d.media.photo:"");
-  return html`<span class=${cx("dev__pic","dev__pic--"+kind(d),big&&"dev__pic--big",u&&"dev__pic--photo")}>${u?html`<img src=${u} alt=${"Foto di "+(d.media.title||"telefono")}/>`:html`<${Icon} n="phone"/>`}</span>`}
+  return html`<span class=${cx("dev__pic","dev__pic--"+kind(d),big&&"dev__pic--big",u&&"dev__pic--photo")}>${u?html`<img src=${u} alt=${"Foto di "+nameOf(d)}/>`:html`<${Drawing} d=${d}/>`}</span>`}
+/* the photo is made small here, before it leaves the browser */
+async function upload(d,file){
+  const img=await createImageBitmap(file),k=Math.min(1,700/Math.max(img.width,img.height)),c=document.createElement("canvas");c.width=Math.round(img.width*k);c.height=Math.round(img.height*k);
+  const g=c.getContext("2d");g.fillStyle="#fff";g.fillRect(0,0,c.width,c.height);g.drawImage(img,0,0,c.width,c.height);await api("device/photo",{id:d.id,data:c.toDataURL("image/jpeg",.8).split(",")[1]})}
+function PhotoButton({d,reload}){
+  return html`<span class="photo"><label class="btn btn--flat" data-icon="camera">${d.media?.photo?"Cambia foto":"Metti una tua foto"}<input type="file" accept="image/*" onChange=${e=>{const f=e.target.files[0];if(f)act(()=>upload(d,f),"Foto salvata").then(reload);e.target.value=""}}/></label>${d.media?.photo&&html`<${Btn} kind="flat" onClick=${()=>act(()=>api("device/photo",{id:d.id,data:""}),"Torna il disegno").then(reload)}>Usa il disegno<//>`}</span>`}
 
 function Card({d,on}){return html`<li><a class="dev" href=${"#/dispositivi/"+encodeURIComponent(d.id)} aria-current=${on?"true":undefined}><${Pic} d=${d}/>
   <span class="dev__t"><b>${nameOf(d)}</b><small>${d.present?d.label:"Scollegato "+ago(d.since)}</small></span>${d.busy&&html`<span class="spin" aria-label="Lettura in corso"></span>`}</a></li>`}
@@ -40,7 +53,7 @@ function Facts({d}){
   const all=[...Object.entries(d.facts||{}).map(([s,v])=>[s,Object.entries(v)]),["Collegamento",link]].map(([s,r])=>[s,w?r.filter(([a,b])=>(s+" "+a+" "+b).toLowerCase().includes(w)):r]).filter(x=>x[1].length);
   return html`<div class="tools"><input class="field" type="search" placeholder="Cerca nella scheda: batteria, driver, kernel…" aria-label="Cerca nella scheda" value=${q} onInput=${e=>setQ(e.target.value)}/></div>
     <div class="sheets">${all.map(([s,r])=>html`<${Sheet} key=${s} title=${s} rows=${r}/>`)}${!w&&html`<${Private} id=${d.id}/>`}</div>
-    ${!all.length&&html`<p class="muted">Niente con «${q}».</p>`}${d.media?.photo&&html`<p class="muted credit">Foto: <a href=${d.media.page} target="_blank" rel="noopener">${d.media.author||"Wikimedia Commons"}</a>, ${d.media.license||"licenza libera"}</p>`}`}
+    ${!all.length&&html`<p class="muted">Niente con «${q}».</p>`}`}
 
 function Readings({id,runs}){
   const [at,setAt]=useState(0),[open,setOpen]=useState(null),r=runs[at];
@@ -99,7 +112,7 @@ function Detail({id,list,jobs,conf}){
       ${d.present&&(!d.readable||d.state==="senza-adb"||d.state==="bootrom")&&html`<${Problem} text=${d.hint}/>`}${d.state==="crash"&&html`<${Problem} text="Il telefono è andato in crash. Per farlo ripartire tieni premuto il tasto di accensione."/>`}
       ${pub&&d.present&&html`<${KeyNotice} pub=${pub}/>`}${d.inferred&&html`<${Join} d=${d} list=${list.data?.devices||[]} reload=${reload}/>`}
       <${Tabs} label="Sezioni del telefono" value=${tab} onChange=${setTab} tabs=${[["facts","Scheda"],["tasks","Compiti",mine],["reads","Letture",runs[0]?.files.length||0],["writes","Modifiche",writes.length],["time","Cronologia"]]}/>
-      <div class="proj__body" role="tabpanel">${tab==="facts"?html`<${Facts} d=${d}/>`:tab==="tasks"?html`${mine>0&&html`<div class="tools tools--end"><${Btn} icon="add" onClick=${()=>setFresh(true)}>Nuovo compito<//></div>`}<${Jobs} d=${d} jobs=${jobs} busy=${work} onGen=${()=>setGen(true)} onNew=${()=>setFresh(true)}/>`
+      <div class="proj__body" role="tabpanel">${tab==="facts"?html`<${Facts} d=${d}/><${PhotoButton} d=${d} reload=${reload}/>`:tab==="tasks"?html`${mine>0&&html`<div class="tools tools--end"><${Btn} icon="add" onClick=${()=>setFresh(true)}>Nuovo compito<//></div>`}<${Jobs} d=${d} jobs=${jobs} busy=${work} onGen=${()=>setGen(true)} onNew=${()=>setFresh(true)}/>`
         :tab==="writes"?(writes.length?writes.map(w=>html`<details class="group run" key=${w.n}><summary><${Icon} n=${!w.ok?"close":w.code===0?"check":"warning"}/><b>${w.why.slice(0,90)||w.cmd.slice(0,90)}</b><small>${w.ok?(w.code===0?"eseguito":"errore "+w.code):"rifiutato"} · ${when(w.t)}</small></summary><pre class="log">${"$ "+w.cmd+"\n\n"+w.out}</pre></details>`):html`<${Empty} icon="lock" title="Nessuna modifica">Gli agenti non possono toccare i telefoni. Solo Claude può chiederlo, e parte se confermi tu.<//>`)
         :tab==="reads"?html`<${Readings} id=${d.id} runs=${runs}/>`:html`<ol class="time">${history.map((h,i)=>html`<li key=${h.t+h.state} class=${cx(BAD.includes(h.state)&&"alarm",i===0&&"on")}><i></i><b>${h.label}</b><span class="muted">presa ${h.port}</span><time>${when(h.t)}</time></li>`)}</ol>`}</div>
       ${gen&&html`<${Generate} d=${d} onClose=${()=>setGen(false)} reload=${p.reload}/>`}
