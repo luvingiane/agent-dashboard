@@ -2,6 +2,8 @@
 import {html,useState,useEffect,api,act,store,cx,Icon,Btn,Pill,Loaded,Select} from "./core.js";
 
 const PALETTES=["Predefinito","OLED","Yaru","Nord","Catppuccin","Catppuccin Mocha","Tokyo Night","Dracula","Gruvbox","Everforest","One Dark","Solarized","Kanagawa","Nightfox","Rosé Pine","Breeze Dark","Thorn"];
+/* a palette saved by an older version may have another name */
+if(!PALETTES.includes(document.documentElement.dataset.palette))document.documentElement.dataset.palette=PALETTES[0];
 const Row=({t,d,children,stack})=>html`<label class=${cx("pref",stack&&"pref--stack")}><span><b>${t}</b>${d&&html`<small>${d}</small>`}</span>${children}</label>`;
 const Group=({t,d,children})=>html`<section><h3>${t}</h3>${d&&html`<p class="muted">${d}</p>`}<div class="group">${children}</div></section>`;
 const Switch=({on,...p})=>html`<input type="checkbox" role="switch" class="switch" checked=${!!on} ...${p}/>`;

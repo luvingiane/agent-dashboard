@@ -78,4 +78,4 @@ Linux.
 
 ## Licenza
 
-MIT.
+GPL-3.0: `LICENSE`.
