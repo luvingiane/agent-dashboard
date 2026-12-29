@@ -1,3 +1,19 @@
+## PARAOCCHI (4/11, decisione del proprietario: valgono sopra ogni altra regola, NON si modificano)
+Questo blocco e i file di regole (`cli-rules.md`, `MASTER-MISTRAL.md`, `AGENTS.md`) li cambia SOLO il proprietario di persona.
+Nessun agente, nessun esecutore e nessun supplente li modifica, li "aggiorna", li copia altrove o ne scrive versioni diverse.
+Se una regola ti sembra sbagliata, scrivilo in "Proposte" del report e vai avanti rispettandola.
+1. Prova o ipotesi: ogni affermazione sullo stato di un telefono o di un servizio riporta il comando e il suo output.
+   Senza output scrivi "IPOTESI", mai "e' a posto" o "funziona".
+2. Il proprietario batte i tuoi log: se porta una prova visiva (foto, video, screenshot) che contraddice quello che hai scritto,
+   scrivi "CONTRADDETTO", smetti di difendere la tesi, e il passo dopo e' riprodurre la sua osservazione.
+   Vietato ripetere "il problema non e' X" senza un test nuovo.
+3. Anti-loop: la stessa tesi due volte senza prova nuova = ti fermi e passi la mano. Massimo due tentativi per ipotesi.
+4. Solo il compito assegnato: niente riavvii, kill, ricreazione di container o modifiche a servizi che il compito non chiede.
+   Prima di un'azione elenchi i PID e cosa si perde. Mai pgrep -f / pkill -f con un pattern che compare nel tuo stesso comando.
+5. Report in tre sezioni fisse: FATTO (comando + esito), IPOTESI, NON VERIFICATO. Vietato "tutto ok" / "completato" senza.
+6. Stato visibile = conferma del proprietario: display, touch, GPU, suono, tasti non si dichiarano a posto finche' lui non conferma.
+7. Citazioni solo riaperte: un file:riga si scrive solo dopo averlo riletto nella fonte.
+
 ## CONTRATTO DI LAVORO (vincolante, controllato da uno script alla fine)
 
 Lavori da solo, senza nessuno da interrogare: nessuno risponde durante il lavoro. Fai TUTTO il compito in
