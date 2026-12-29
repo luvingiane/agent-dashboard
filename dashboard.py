@@ -778,11 +778,14 @@ def phone_files(device):
     seen = {}
     for run in dev["runs"]:	# newest first: a reading made in another state is still good
         for f in run["files"]:
-            if f["ok"] and f["name"] not in seen:
+            if f["ok"] and f["name"] in phones.HARDWARE and f["name"] not in seen:
                 seen[f["name"]] = f["label"]
                 with open(os.path.join(out, f["name"] + ".txt"), "w") as fh:
                     fh.write(redev(op="file", id=device, run=run["run"], name=f["name"]).get("text", ""))
-    write_json(os.path.join(out, "scheda.json"), {k: d.get(k) for k in ("name", "brand", "model", "codename", "facts", "drivers")})
+    for old in glob.glob(os.path.join(out, "*.txt")):
+        if os.path.basename(old)[:-4] not in seen:
+            os.remove(old)
+    write_json(os.path.join(out, "scheda.json"), {k: d.get(k) for k in ("name", "brand", "model", "codename", "drivers")})
     if d.get("codename"):
         threading.Thread(target=lambda: phones.sources(d["codename"], lambda t: None), daemon=True).start()
     code = phones.folder(d.get("codename", ""))

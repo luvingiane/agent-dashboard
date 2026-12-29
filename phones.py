@@ -211,6 +211,9 @@ La prova la decide il proprietario: tu non accedi al telefono e non scrivi istru
 """
 USEFUL = ("devicetree", "bus", "ingressi", "schedeaudio", "sensori", "grafica", "fotocamere", "interfacce", "partizioni", "cmdline",
           "variabili", "regolatori", "interrupt", "dmesg")
+# what agents may open: hardware only. SIM, IMEI, Wi-Fi networks, apps and Android logs stay out, agents use outside models
+HARDWARE = USEFUL + ("schermo", "batteria", "alimentazione", "audio", "cpu", "frequenze", "temperature", "memoria", "moduli", "kernel",
+                     "config", "usb", "crash")
 
 
 def parse_tasks(msg):

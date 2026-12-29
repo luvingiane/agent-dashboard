@@ -81,7 +81,7 @@ class Pin(unittest.TestCase):
 
     def test_task_gets_the_phone_readings(self):
         old, dashboard.redev = dashboard.redev, lambda **q: {"text": "i2c 3-4a"} if q["op"] == "file" else {
-            "device": {"id": "d1", "name": "Galaxy", "codename": "GT-I9100", "facts": {}}, "runs": [{"run": "1", "files": [{"name": "bus", "label": "Bus", "ok": True}, {"name": "no", "label": "", "ok": False}]}]}
+            "device": {"id": "d1", "name": "Galaxy", "codename": "GT-I9100", "facts": {}}, "runs": [{"run": "1", "files": [{"name": "bus", "label": "Bus", "ok": True}, {"name": "no", "label": "", "ok": False}, {"name": "imei", "label": "Codici IMEI", "ok": True}]}]}
         src, dashboard.phones.sources = dashboard.phones.sources, lambda code, say: {}
         q, dashboard.start_queue = dashboard.start_queue, lambda: "finta"
         try:
@@ -92,6 +92,8 @@ class Pin(unittest.TestCase):
         text = open(next(p for n, _, p in dashboard.task_files() if n == num)).read()
         self.assertIn("/phones/d1/`: bus.txt (Bus)", text)
         self.assertIn("/telefoni/i9100`", text)
+        self.assertNotIn("imei", text.lower())
+        self.assertFalse(os.path.exists(os.path.join(dashboard.G, "phones", "d1", "imei.txt")))
         self.assertEqual(open(os.path.join(dashboard.G, "phones", "d1", "bus.txt")).read(), "i2c 3-4a")
 
     def test_who_may_change_a_phone(self):
