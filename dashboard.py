@@ -1102,13 +1102,13 @@ def project_list():
                 best=max(scores,key=scores.get)
                 if scores[best] and list(scores.values()).count(scores[best])==1: proposal[str(num)]=best
         write_json(proposal_path,proposal)
+    jobs = all_jobs()	# once: it reads every task, and there is one project per repo
     for p in found.values():
         aliases={p["id"],p["name"],os.path.basename(p["path"])}
         pin=next((x for x in pins if os.path.realpath(os.path.expanduser(x.get("path","")))==p["path"]),None)
         if pin: aliases.add(pin["name"])
-        p["tasks"] = [j for j in all_jobs() if mapping.get(str(j["num"])) in aliases]
-        try: p["last_commit"]=(git_info(p["path"]).get("log") or [{}])[0].get("subject", "")
-        except Exception: p["last_commit"]=""
+        p["tasks"] = [j for j in jobs if mapping.get(str(j["num"])) in aliases]
+        p["last_commit"]=(p["git"].get("log") or [{}])[0].get("subject", "")
     projects=sorted(found.values(),key=lambda p:(not p["pinned"],p["name"].lower(),p["path"]))
     PROJECTS_CACHE.update(at=time.time(),projects=projects)
     return projects
