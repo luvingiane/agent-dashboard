@@ -6,6 +6,12 @@ Un piccolo sistema, con poche dipendenze, per far lavorare **tanti LLM economici
 agenti con strumenti** su una coda di compiti in Markdown, tenerli onesti e guardarli
 lavorare dal browser.
 
+![Un compito: i passi dell'agente, la risposta, la revisione](docs/img/task.webp)
+
+![Un telefono: stato, riavvio, scheda e letture](docs/img/phone.webp)
+
+*Dati di esempio.*
+
 - `agent.py`: esegue un compito con qualsiasi API chat compatibile OpenAI. Il modello
   ha cinque strumenti: `list_dir`, `read_file`, `grep`, `write_file` (solo dentro la
   cartella dati) e `run` (un comando shell in una sandbox bubblewrap di sola lettura,

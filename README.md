@@ -5,6 +5,12 @@
 A small, dependency-light set-up to run **many cheap LLMs as tool-using agents** on a
 queue of Markdown tasks, keep them honest, and watch them work from a browser.
 
+![A task: the agent's steps, its answer, the review](docs/img/task.webp)
+
+![A phone: state, reboot, card and readings](docs/img/phone.webp)
+
+*Sample data; the page is in Italian.*
+
 - `agent.py`: runs one task with any OpenAI-compatible chat API. The model gets five
   tools: `list_dir`, `read_file`, `grep`, `write_file` (only inside the data folder)
   and `run` (a shell command in a read-only bubblewrap sandbox without network).
